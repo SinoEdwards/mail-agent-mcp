@@ -103,13 +103,14 @@ describe('public release surface', () => {
     const ci = read('.github/workflows/ci.yml');
     const pkg = JSON.parse(read('package.json')) as { scripts?: Record<string, string> };
     expect(ci).toMatch(/permissions:\s*\n\s+contents: read/);
-    expect(ci).toMatch(/node-version: \[22\.x, 24\.x\]/);
+    expect(ci).toMatch(/node-version: \[22\.x, 24\.x\]\s+os: \[ubuntu-latest\]/);
+    expect(ci).toMatch(/- os: windows-latest\s+node-version: '22\.12\.0'/);
+    expect(ci).toMatch(/if: github\.event_name == 'pull_request'\s+run: git diff --check "HEAD\^1" HEAD --/);
     for (const command of [
       'npm ci',
       'npm test',
       'npm run build',
       'npm run lint',
-      'git diff --check',
       'npm run check:secrets',
       'npm audit --omit=dev --audit-level=high',
       'npm audit --audit-level=high',
