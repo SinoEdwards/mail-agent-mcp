@@ -12,15 +12,26 @@ permissions:
 
 jobs:
   verify:
-    runs-on: ubuntu-latest
+    name: verify (${{ matrix.node-version }})
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         node-version: [22.x, 24.x]
+        os: [ubuntu-latest]
+        include:
+          - os: windows-latest
+            node-version: '22.12.0'
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+
+      - name: Check pull request patch whitespace
+        if: github.event_name == 'pull_request'
+        run: git diff --check "HEAD^1" HEAD --
 
       - name: Setup Node.js ${{ matrix.node-version }}
         uses: actions/setup-node@v7
@@ -46,9 +57,6 @@ jobs:
 
       - name: Lint and type-check
         run: npm run lint
-
-      - name: Check patch whitespace
-        run: git diff --check
 
       - name: Scan tracked files for release secrets
         run: npm run check:secrets

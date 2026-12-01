@@ -59,7 +59,7 @@ describe('imap_download_attachment — path traversal via sender-controlled file
 
     const parsed = JSON.parse(result.content[0].text);
     const savedTo = path.resolve(parsed.path);
-    const downloadRoot = path.resolve(TMP_DOWNLOAD_DIR);
+    const downloadRoot = await fsp.realpath(TMP_DOWNLOAD_DIR);
 
     // The file must land INSIDE the download dir, with the traversal stripped.
     expect(savedTo.startsWith(downloadRoot + path.sep)).toBe(true);
@@ -107,6 +107,6 @@ describe('imap_download_attachment — path traversal via sender-controlled file
       savePath: path.join('nested', 'safe.txt'), extractText: false,
     });
     const parsed = JSON.parse(result.content[0].text);
-    expect(path.resolve(parsed.path)).toBe(path.resolve(TMP_DOWNLOAD_DIR, 'nested', 'safe.txt'));
+    expect(path.resolve(parsed.path)).toBe(await fsp.realpath(path.join(TMP_DOWNLOAD_DIR, 'nested', 'safe.txt')));
   });
 });
