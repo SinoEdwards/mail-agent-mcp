@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'fs';
+import { mkdtempSync, mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { basename, dirname, join, resolve } from 'path';
 import {
@@ -40,7 +40,22 @@ describe('attachment root boundary', () => {
 
   it('accepts an absolute path only when it is inside the root', () => {
     const requested = resolve(root, 'inside', 'file.txt');
-    expect(resolveAttachmentOutputPath(root, requested, 'safe.txt')).toBe(requested);
+    expect(resolveAttachmentOutputPath(root, requested, 'safe.txt'))
+      .toBe(join(realpathSync.native(root), 'inside', 'file.txt'));
+  });
+
+  it('accepts absolute paths under the configured spelling of the root', () => {
+    const parent = join(sandbox, 'physical-parent');
+    const alias = join(sandbox, 'alias-parent');
+    mkdirSync(parent);
+    symlinkSync(parent, alias, process.platform === 'win32' ? 'junction' : 'dir');
+
+    const configuredRoot = join(alias, 'downloads');
+    const requested = join(configuredRoot, 'nested', 'file.txt');
+    const canonical = join(realpathSync.native(parent), 'downloads', 'nested', 'file.txt');
+    expect(resolveAttachmentOutputPath(configuredRoot, requested, 'safe.txt')).toBe(canonical);
+    writeFileSync(canonical, 'safe');
+    expect(resolveAttachmentInputPath(configuredRoot, requested)).toBe(canonical);
   });
 
   it('uses only the basename of sender-controlled filenames for default output', () => {
@@ -79,7 +94,7 @@ describe('attachment root boundary', () => {
     const input = join(root, 'uploads', 'safe.txt');
     mkdirSync(dirname(input));
     writeFileSync(input, 'safe');
-    expect(resolveAttachmentInputPath(root, join('uploads', 'safe.txt'))).toBe(resolve(input));
+    expect(resolveAttachmentInputPath(root, join('uploads', 'safe.txt'))).toBe(realpathSync.native(input));
     expect(() => resolveAttachmentInputPath(root, resolve(sandbox, 'outside.txt'))).toThrow(/inside configured download root/i);
   });
 });

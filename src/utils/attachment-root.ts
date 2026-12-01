@@ -25,6 +25,19 @@ function assertInside(root: string, candidate: string): void {
   }
 }
 
+function resolveAttachmentCandidate(configuredRoot: string, root: string, requestedPath: string): string {
+  let candidate = resolve(root, requestedPath);
+  if (isAbsolute(requestedPath) && isOutside(root, candidate)) {
+    // Map the configured spelling, such as a Windows short path, onto the canonical root.
+    const lexicalRoot = resolve(configuredRoot);
+    if (!isOutside(lexicalRoot, candidate)) {
+      candidate = resolve(root, relative(lexicalRoot, candidate));
+    }
+  }
+  assertInside(root, candidate);
+  return candidate;
+}
+
 function assertNotLink(path: string): void {
   if (existsSync(path) && lstatSync(path).isSymbolicLink()) {
     throw new Error(`Attachment path contains a symbolic link or junction: ${path}`);
@@ -82,8 +95,7 @@ export function resolveAttachmentOutputPath(
 ): string {
   const root = normalizeAttachmentRoot(configuredRoot);
   const fallback = attachmentBasename(senderFilename);
-  const candidate = resolve(root, requestedPath ?? fallback);
-  assertInside(root, candidate);
+  const candidate = resolveAttachmentCandidate(configuredRoot, root, requestedPath ?? fallback);
   walkDirectory(root, dirname(candidate), true);
   assertNotLink(candidate);
   if (existsSync(candidate) && !lstatSync(candidate).isFile()) {
@@ -95,8 +107,7 @@ export function resolveAttachmentOutputPath(
 /** Resolve an existing attachment input without following links or junctions. */
 export function resolveAttachmentInputPath(configuredRoot: string, requestedPath: string): string {
   const root = normalizeAttachmentRoot(configuredRoot);
-  const candidate = resolve(root, requestedPath);
-  assertInside(root, candidate);
+  const candidate = resolveAttachmentCandidate(configuredRoot, root, requestedPath);
   walkDirectory(root, dirname(candidate), false);
   assertNotLink(candidate);
   if (!existsSync(candidate) || !lstatSync(candidate).isFile()) {
