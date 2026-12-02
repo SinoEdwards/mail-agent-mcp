@@ -1,16 +1,24 @@
 import { randomUUID } from 'node:crypto';
 import type { EmailAttachment, EmailComposer } from '../types/index.js';
+import type { GmailApiMessageReference } from './gmail-api-service.js';
 
 export type SafeSendState = 'pending' | 'sending' | 'sent' | 'ambiguous' | 'expired';
+
+interface GmailDelivery {
+  readonly accountUser: string;
+  readonly threadId?: string;
+}
 
 export interface SafeSendInput {
   accountId: string;
   composer: EmailComposer;
+  gmailDelivery?: GmailDelivery;
 }
 
 export interface SafeSendPayload {
   readonly accountId: string;
   readonly composer: Readonly<EmailComposer>;
+  readonly gmailDelivery?: GmailDelivery;
 }
 
 export interface SafeSendWarning {
@@ -21,6 +29,7 @@ export interface SafeSendWarning {
 export interface SafeSendExecutionResult {
   readonly warnings?: readonly SafeSendWarning[];
   readonly secondary?: Promise<SafeSendExecutionResult>;
+  readonly gmailMessage?: GmailApiMessageReference;
 }
 
 export type SafeSendExecutor = (
@@ -32,6 +41,7 @@ export interface SafeSendPreview {
   readonly expiresAt: number;
   readonly summary: {
     readonly accountId: string;
+    readonly transport?: 'gmail-api';
     readonly from: string;
     readonly to: readonly string[];
     readonly cc: readonly string[];
@@ -42,7 +52,7 @@ export interface SafeSendPreview {
 }
 
 export type SafeSendConfirmation =
-  | { status: 'sent'; warnings?: readonly SafeSendWarning[] }
+  | { status: 'sent'; warnings?: readonly SafeSendWarning[]; gmailMessage?: GmailApiMessageReference }
   | { status: 'already_sent' };
 
 export interface SafeSendServiceOptions {
@@ -104,7 +114,11 @@ function freezeComposer(composer: Readonly<EmailComposer>): Readonly<EmailCompos
 }
 
 function freezePayload(input: SafeSendInput | SafeSendPayload): SafeSendPayload {
-  return Object.freeze({ accountId: input.accountId, composer: freezeComposer(input.composer) });
+  return Object.freeze({
+    accountId: input.accountId,
+    composer: freezeComposer(input.composer),
+    ...(input.gmailDelivery ? { gmailDelivery: Object.freeze({ ...input.gmailDelivery }) } : {}),
+  });
 }
 
 function zeroizeAttachments(payload: SafeSendPayload): void {
@@ -138,6 +152,7 @@ export class SafeSendService {
     this.drafts.set(draftId, { state: 'pending', expiresAt, payload });
     const summary = Object.freeze({
       accountId: payload.accountId,
+      ...(payload.gmailDelivery ? { transport: 'gmail-api' as const } : {}),
       from: payload.composer.from,
       to: summaryList(payload.composer.to),
       cc: summaryList(payload.composer.cc),
@@ -203,7 +218,11 @@ export class SafeSendService {
           message: 'Message sent, but saving a Sent-folder copy failed',
         }];
       }
-      return warnings?.length ? { status: 'sent', warnings } : { status: 'sent' };
+      return {
+        status: 'sent',
+        ...(warnings?.length ? { warnings } : {}),
+        ...(executionResult?.gmailMessage ? { gmailMessage: executionResult.gmailMessage } : {}),
+      };
     })();
     entry.inFlight = operation;
     return operation;

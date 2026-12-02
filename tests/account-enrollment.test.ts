@@ -64,6 +64,51 @@ const accountManager = (
 };
 
 describe('AccountEnrollmentService', () => {
+  it('verifies Gmail against the staged credentials before writing either credential', async () => {
+    const backend = new FakeCredentialBackend();
+    const manager = accountManager();
+    const service = new AccountEnrollmentService(backend, manager);
+
+    const result = await service.enrollGmail({
+      email: 'owner@example.test',
+      name: 'Test Gmail',
+      clientId: 'desktop-client-id',
+      clientSecret: SYNTHETIC_CLIENT_SECRET_6,
+      refreshToken: SYNTHETIC_REFRESH_TOKEN_4,
+    }, async (account, staged) => {
+      expect(backend.writeCalls).toBe(0);
+      expect(manager.addAccount).not.toHaveBeenCalled();
+      expect(account.auth?.kind).toBe('oauth2');
+      if (account.auth?.kind !== 'oauth2') throw new Error('Expected Gmail OAuth account');
+      const refresh = staged.read(account.auth.credentialTarget);
+      const client = staged.read(account.auth.clientSecretTarget!);
+      expect(refresh?.read()).toBe(SYNTHETIC_REFRESH_TOKEN_4);
+      expect(client?.read()).toBe(SYNTHETIC_CLIENT_SECRET_6);
+      refresh?.dispose();
+      client?.dispose();
+      expect(refresh?.read()).toBeUndefined();
+    });
+
+    expect(result.id).toBe('account-id');
+    expect(backend.writeCalls).toBe(2);
+  });
+
+  it('leaves both stored credentials and account metadata alone when Gmail verification fails', async () => {
+    const backend = new FakeCredentialBackend();
+    const manager = accountManager();
+    const service = new AccountEnrollmentService(backend, manager);
+    await expect(service.enrollGmail({
+      email: 'owner@example.test',
+      name: 'Test Gmail',
+      clientId: 'desktop-client-id',
+      clientSecret: SYNTHETIC_CLIENT_SECRET_6,
+      refreshToken: SYNTHETIC_REFRESH_TOKEN_4,
+    }, async () => { throw new Error('Gmail API account does not match the configured mailbox'); }))
+      .rejects.toThrow(/does not match/);
+    expect(backend.writeCalls).toBe(0);
+    expect(manager.addAccount).not.toHaveBeenCalled();
+  });
+
   it('persists a QQ account schema without putting the authorization code in JSON', async () => {
     const backend = new FakeCredentialBackend();
     const manager = accountManager();

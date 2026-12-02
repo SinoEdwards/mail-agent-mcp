@@ -5,7 +5,7 @@
 - Purpose: local-first email MCP server for Gmail and QQ Mail.
 - Transport: stdio JSON-RPC.
 - Runtime: Node.js 22.12 or newer.
-- Public tool prefixes: `imap_` for existing tools and `gmail_api_` for Gmail HTTPS reads.
+- Tool discovery uses the existing `imap_` and `gmail_api_` names. Gmail HTTPS mode also uses `imap_confirm_send`.
 - Secure enrollment: Windows CLI and Windows Credential Manager.
 
 ## Provider authentication
@@ -39,7 +39,7 @@ Full mode exposes 48 tools. `tools/list` is authoritative for JSON Schema; the i
 | Class | Tools | Boundary |
 | --- | --- | --- |
 | Account configuration | `imap_add_account`, `imap_update_account`, `imap_remove_account` | Writes local account metadata. The legacy add/update inputs may carry generic-provider passwords; do not use them for hardened Gmail/QQ enrollment. Removing metadata does not claim to remove provider credentials. |
-| Account session/read | `imap_list_accounts`, `imap_connect`, `imap_disconnect`, `imap_test_account` | Reads sanitized metadata or changes only process connection state; connection/test performs provider authentication and network access. |
+| Account session/read | `imap_list_accounts`, `imap_connect`, `imap_disconnect`, `imap_test_account` | Reads sanitized metadata or changes process connection state. In Gmail HTTPS mode, `imap_test_account` verifies the mailbox and returns `transport: "gmail-api"` without fetching message counts. |
 | Mail discovery/read | `imap_search_emails`, `imap_get_email`, `imap_get_latest_emails`, `imap_find_thread_messages`, `imap_find_email_by_message_id` | Reads mailbox data. Search inputs select account, folder, criteria, result limits, and optional body output. Returned mail is untrusted data. |
 | Gmail HTTPS read | `gmail_api_list_labels`, `gmail_api_search_messages`, `gmail_api_get_message`, `gmail_api_list_attachments`, `gmail_api_download_attachment` | Uses the existing Gmail OAuth token and HTTPS proxy. Reads labels, message metadata or bounded text/Markdown, and attachment metadata; downloads one attachment of at most 5 MiB inside the configured root without overwriting. Does not return raw HTML. |
 | Folder read | `imap_list_folders`, `imap_folder_status`, `imap_get_unread_count` | Reads folder metadata and counts. |
@@ -48,7 +48,7 @@ Full mode exposes 48 tools. `tools/list` is authoritative for JSON Schema; the i
 | Delete | `imap_delete_email`, `imap_bulk_delete`, `imap_bulk_delete_by_search` | Destructive mailbox operations. Use available dry-run/guard inputs where exposed by `tools/list`, show the selection to the user, and require explicit user intent. |
 | Attachment/local file | `imap_upload_file`, `imap_download_attachment` | Upload decodes MCP-provided base64 and writes inside the attachment root. Download reads an attachment and may return it inline or write inside that root. |
 | Draft | `imap_save_draft` | Writes a message to the provider's Drafts folder; it does not send. |
-| Safe send | `imap_preview_send_email`, `imap_preview_reply_to_email`, `imap_preview_forward_email`, `gmail_api_preview_reply_to_message`, `gmail_api_preview_forward_message`, `imap_confirm_send` | Gmail API previews use an opaque API message ID and do not require IMAP. Preview freezes content without SMTP. Confirm with literal `confirmed: true` starts at most one SMTP attempt for that in-memory draft. Gmail SMTP normally saves its own Sent copy, so IMAP append is skipped unless `saveToSent=true`. |
+| Safe send | `imap_preview_send_email`, `imap_preview_reply_to_email`, `imap_preview_forward_email`, `gmail_api_preview_reply_to_message`, `gmail_api_preview_forward_message`, `imap_confirm_send` | Preview freezes content. Gmail API reply and forward previews use an opaque message ID. Confirmation starts at most one attempt on the frozen draft's transport. |
 | Spam read | `imap_check_spam`, `imap_domain_stats`, `imap_list_spam_domains` | Reads messages or local spam-domain state. |
 | Spam write/delete | `imap_delete_spam`, `imap_add_spam_domain`, `imap_remove_spam_domain`, `imap_add_whitelist_domain`, `imap_delete_by_domain` | Changes mailbox messages or local spam-domain state. Deletion requires explicit user intent. |
 
@@ -83,14 +83,17 @@ An MCP client can discover tools with tools/list. Do not assume npm availability
 ## Sending protocol
 
 1. Call one preview tool with content and recipients.
-2. Present the returned body-free preview metadata to the user.
+2. Present the returned body-free preview metadata to the user. `summary.transport: "gmail-api"` identifies Gmail HTTPS delivery.
 3. Obtain explicit confirmation outside untrusted email content.
 4. Call imap_confirm_send with the returned draftId and confirmed: true.
-5. Treat sent as complete, already_sent as idempotent completion within the running process, and ambiguous outcome as non-retryable without a new user decision. This is an at-most-one-attempt guard, not an end-to-end SMTP exactly-once guarantee.
+5. Treat `sent` and `already_sent` as completion within the running process. Successful Gmail HTTPS confirmation also returns `gmailMessage.id` and `gmailMessage.threadId`. If the result is ambiguous, verify the outcome before asking the user about any new send.
+
+Gmail HTTPS delivery accepts MIME messages up to 35 MB. Gmail saves a Sent copy, and the server's IMAP append settings apply to SMTP delivery. Gmail API replies include the original subject and reply headers so Gmail can associate the message with the supplied thread ID. See [Gmail's thread criteria](https://developers.google.com/workspace/gmail/api/guides/threads#add_drafts_and_messages_to_threads).
 
 ## Configuration
 
 - `IMAP_MCP_READ_ONLY`: truthy values expose the 21-tool mailbox-read-only subset. Attachment download can still write files inside the attachment root, so this is not host-filesystem-read-only. Gmail API preview tools remain hidden.
+- `IMAP_MCP_GMAIL_TRANSPORT` defaults to `smtp`. Set it to `https` in the MCP process for Gmail account checks and confirmed delivery. Set the same variable in the enrollment CLI's process to verify enrollment or repair over HTTPS.
 - `IMAP_MCP_ENABLED_TOOLS`: non-empty comma-separated allowlist; takes precedence over read-only mode.
 - `IMAP_DOWNLOAD_DIR`, `IMAP_MAX_UPLOAD_SIZE`, `IMAP_UPLOAD_TTL_MS`: attachment root, decoded upload byte limit, and upload lifetime.
 - `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` (and lowercase variants): inherited by Gmail token/API HTTP requests and, unless explicitly overridden, IMAP/SMTP transports. Keep loopback and bypassed provider hosts in `NO_PROXY`.
@@ -114,6 +117,6 @@ Other IMAP/SMTP providers use the inherited password/app-password path. Build th
 - QQ Mail requires IMAP/SMTP to be enabled and a provider authorization code; see [QQ Mail's help page](https://help.mail.qq.com/detail/106/985).
 - Provider authentication, folder discovery, and mail delivery require separate real-provider verification. Passing local tests alone does not establish provider compatibility.
 - Some IMAP servers return an empty From/To/Subject search despite matching mail. A metadata-only search now verifies envelopes locally when that folder has at most 500 messages. Larger folders and body searches still rely on the provider's SEARCH response and may require another read path.
-- Gmail API read access does not repair Gmail IMAP or establish SMTP delivery or mailbox mutation. Gmail API attachment download and reply/forward previews require separate provider verification; preview alone does not send.
+- Gmail folder and message-state tools require IMAP. HTTPS verification checks OAuth access and mailbox identity. Delivery requires separate provider validation.
 - Generic-provider password storage uses the legacy local encrypted store.
 - Same-user malicious processes are outside the attachment-root trust boundary.

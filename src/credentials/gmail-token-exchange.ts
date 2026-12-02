@@ -1,5 +1,5 @@
 import type { ImapAccount } from '../types/index.js';
-import type { CredentialBackend } from './credential-backend.js';
+import type { CredentialReader } from './credential-backend.js';
 import { gmailClientSecretTargetsForAccount } from './credential-backend.js';
 import { createProxyAwareFetch, type ProxyEnvironment, type ProxyFetchDependencies } from './proxy-fetch.js';
 import { classifyNetworkError } from './network-error.js';
@@ -40,12 +40,12 @@ export type TokenFetch = (
 export interface GmailTokenExchangeOptions {
   fetch?: TokenFetch;
   timeoutMs?: number;
-  credentials?: CredentialBackend;
+  credentials?: CredentialReader;
   proxyEnvironment?: ProxyEnvironment;
   proxyFetchDependencies?: ProxyFetchDependencies;
 }
 
-function readClientSecret(backend: CredentialBackend, target: string): string {
+function readClientSecret(backend: CredentialReader, target: string): string {
   const handle = backend.read(target);
   if (!handle) throw new Error('Gmail OAuth client secret is missing');
   try {
@@ -69,10 +69,10 @@ function readClientSecret(backend: CredentialBackend, target: string): string {
  */
 export function createGmailAccessTokenExchange(
   options: GmailTokenExchangeOptions = {},
-): (refreshToken: string, account: ImapAccount) => Promise<string> {
+): (refreshToken: string, account: Omit<ImapAccount, 'id'>) => Promise<string> {
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
 
-  return async (refreshToken: string, account: ImapAccount): Promise<string> => {
+  return async (refreshToken, account) => {
     const auth = account.auth;
     if (auth?.kind !== 'oauth2' || auth.provider !== 'gmail' || !auth.clientId?.trim()) {
       throw new Error('Gmail OAuth clientId is missing');

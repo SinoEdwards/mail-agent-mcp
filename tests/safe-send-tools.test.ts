@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
+import { simpleParser } from 'mailparser';
+import { SmtpService } from '../src/services/smtp-service.js';
 import { safeSendTools } from '../src/tools/safe-send-tools.js';
 
-function harness(options: { sentCopyTimeoutMs?: number; gmailApi?: boolean } = {}) {
+function harness(options: { sentCopyTimeoutMs?: number; gmailApi?: boolean; gmailHttps?: boolean } = {}) {
   const handlers = new Map<string, Function>();
   const server = { registerTool: vi.fn((name: string, _definition: unknown, handler: Function) => handlers.set(name, handler)) };
   const account = { id: 'acct-1', name: 'Account', host: 'imap.example', port: 993, tls: true, secure: true, user: 'me@example.com', email: 'Me <me@example.com>', password: '', defaultBcc: ['archive@example.com'], smtp: { host: 'smtp.example', port: 465, secure: true } };
@@ -25,7 +27,8 @@ function harness(options: { sentCopyTimeoutMs?: number; gmailApi?: boolean } = {
     attachments: [{ filename: 'original.txt', contentType: 'text/plain', size: originalAttachmentBuffer.length }],
   };
   const sentSnapshots: any[] = [];
-  const smtpService = { sendEmail: vi.fn(async (accountId: string, sentAccount: unknown, composer: any) => {
+  const composerService = new SmtpService();
+  const smtpService = { composeRaw: composerService.composeRaw.bind(composerService), sendEmail: vi.fn(async (accountId: string, sentAccount: unknown, composer: any) => {
     sentSnapshots.push({ accountId, account: sentAccount, composer: {
       ...composer,
       to: Array.isArray(composer.to) ? [...composer.to] : composer.to,
@@ -54,23 +57,88 @@ function harness(options: { sentCopyTimeoutMs?: number; gmailApi?: boolean } = {
     messageIdHeader: '<gmail-original@example.com>', references: '<earlier@example.com>',
     body: 'Synthetic original body', bodyTruncated: false,
   };
+  const gmailDeliveries: Buffer[] = [];
   const gmailApi = {
     getMessage: vi.fn(async () => gmailOriginal),
     listAttachments: vi.fn(async () => [{ partId: '2', filename: 'original.bin', mimeType: 'application/octet-stream', size: gmailAttachment.length }]),
     getAttachment: vi.fn(async () => ({ partId: '2', filename: 'original.bin', mimeType: 'application/octet-stream', size: gmailAttachment.length, content: gmailAttachment })),
+    sendRawMessage: vi.fn(async (_account: unknown, raw: Buffer, _threadId?: string) => {
+      gmailDeliveries.push(Buffer.from(raw));
+      return { id: 'sent-id', threadId: 'sent-thread' };
+    }),
   };
   let nextId = 0;
   safeSendTools(server as any, imapService as any, accountManager as any, smtpService as any, {
     id: () => `draft-${++nextId}`, clock: () => 100, ttlMs: 1_000,
     sentCopyTimeoutMs: options.sentCopyTimeoutMs,
-    gmailApiService: options.gmailApi ? gmailApi as any : undefined,
+    gmailApiService: options.gmailApi || options.gmailHttps ? gmailApi as any : undefined,
+    gmailHttps: options.gmailHttps,
   });
-  return { handlers, account, accountManager, smtpService, imapService, original, originalAttachmentBuffer, sentSnapshots, gmailApi, gmailOriginal, gmailAttachment };
+  return { handlers, account, accountManager, smtpService, imapService, original, originalAttachmentBuffer, sentSnapshots, gmailApi, gmailOriginal, gmailAttachment, gmailDeliveries };
 }
 
 function json(result: any) { return JSON.parse(result.content[0].text); }
 
 describe('safe-send MCP tools', () => {
+  it('keeps Gmail HTTPS behind confirmation and sends the frozen MIME with Bcc once', async () => {
+    const { handlers, account, gmailApi, gmailDeliveries, imapService, smtpService } = harness({ gmailHttps: true });
+    Object.assign(account, { auth: { kind: 'oauth2', provider: 'gmail' }, saveToSent: true });
+    const preview = json(await handlers.get('imap_preview_send_email')!({
+      to: 'recipient@example.test', bcc: 'private@example.test', subject: 'Synthetic subject',
+      text: 'Synthetic body',
+      attachments: [{ filename: 'example.txt', content: Buffer.from('synthetic attachment').toString('base64') }],
+    }));
+    expect(preview.summary).toMatchObject({ transport: 'gmail-api', bccCount: 2 });
+    expect(gmailApi.sendRawMessage).not.toHaveBeenCalled();
+    const confirm = handlers.get('imap_confirm_send')!;
+    await expect(confirm({ draftId: preview.draftId, confirmed: false })).rejects.toThrow(/requires confirmed/);
+    const [first, repeat] = await Promise.all([
+      confirm({ draftId: preview.draftId, confirmed: true }),
+      confirm({ draftId: preview.draftId, confirmed: true }),
+    ]);
+    expect(json(first)).toEqual({ status: 'sent', gmailMessage: { id: 'sent-id', threadId: 'sent-thread' } });
+    expect(json(repeat)).toEqual({ status: 'already_sent' });
+    expect(gmailApi.sendRawMessage).toHaveBeenCalledOnce();
+    expect(smtpService.sendEmail).not.toHaveBeenCalled();
+    expect(imapService.appendToSentFolder).not.toHaveBeenCalled();
+    const message = await simpleParser(gmailDeliveries[0]!);
+    expect(message.bcc).toMatchObject({ value: [
+      { address: 'archive@example.com' }, { address: 'private@example.test' },
+    ] });
+    expect(message.subject).toBe('Synthetic subject');
+    expect(message.text).toContain('Synthetic body');
+    expect(message.attachments[0]?.content.toString()).toBe('synthetic attachment');
+  });
+
+  it('sends an API reply in its Gmail thread using the original subject and reply headers', async () => {
+    const { handlers, account, gmailApi, gmailDeliveries, imapService } = harness({ gmailHttps: true });
+    Object.assign(account, { auth: { kind: 'oauth2', provider: 'gmail' } });
+    const preview = json(await handlers.get('gmail_api_preview_reply_to_message')!({
+      messageId: 'api-id', replyAll: true, text: 'Reply body',
+    }));
+    await handlers.get('imap_confirm_send')!({ draftId: preview.draftId, confirmed: true });
+    expect(gmailApi.sendRawMessage.mock.calls[0]?.[2]).toBe('thread-id');
+    const message = await simpleParser(gmailDeliveries[0]!);
+    expect(message.subject).toBe('Gmail subject');
+    expect(message.inReplyTo).toBe('<gmail-original@example.com>');
+    expect(message.references).toEqual(['<earlier@example.com>', '<gmail-original@example.com>']);
+    expect(imapService.getEmailContent).not.toHaveBeenCalled();
+  });
+
+  it('does not retry or switch transports after an ambiguous Gmail HTTPS failure', async () => {
+    const { handlers, account, gmailApi, smtpService } = harness({ gmailHttps: true });
+    Object.assign(account, { auth: { kind: 'oauth2', provider: 'gmail' } });
+    gmailApi.sendRawMessage.mockRejectedValueOnce(new Error('synthetic timeout'));
+    const preview = json(await handlers.get('imap_preview_send_email')!({
+      to: 'recipient@example.test', subject: 'Synthetic subject', text: 'Synthetic body',
+    }));
+    const args = { draftId: preview.draftId, confirmed: true };
+    await expect(handlers.get('imap_confirm_send')!(args)).rejects.toThrow(/ambiguous/);
+    await expect(handlers.get('imap_confirm_send')!(args)).rejects.toThrow(/retry is blocked/);
+    expect(gmailApi.sendRawMessage).toHaveBeenCalledOnce();
+    expect(smtpService.sendEmail).not.toHaveBeenCalled();
+  });
+
   it('registers exactly four safe-send names and no legacy direct-send name', () => {
     const { handlers } = harness();
     expect([...handlers.keys()]).toEqual([

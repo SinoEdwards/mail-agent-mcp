@@ -1,6 +1,6 @@
 import type { AccountManager } from '../services/account-manager.js';
 import type { ImapAccount } from '../types/index.js';
-import type { CredentialBackend } from './credential-backend.js';
+import type { CredentialBackend, CredentialReader } from './credential-backend.js';
 import { credentialTarget, gmailClientSecretTarget } from './credential-backend.js';
 
 export interface QqEnrollmentInput {
@@ -18,6 +18,8 @@ export interface GmailEnrollmentInput {
 }
 
 type EnrollmentAccountManager = Pick<AccountManager, 'addAccount'>;
+type PendingAccount = Omit<ImapAccount, 'id'>;
+type GmailEnrollmentVerifier = (account: PendingAccount, credentials: CredentialReader) => Promise<void>;
 
 interface CredentialSnapshot {
   exists: boolean;
@@ -59,7 +61,7 @@ export class AccountEnrollmentService {
     });
   }
 
-  async enrollGmail(input: GmailEnrollmentInput): Promise<ImapAccount> {
+  async enrollGmail(input: GmailEnrollmentInput, verify?: GmailEnrollmentVerifier): Promise<ImapAccount> {
     const email = required(input.email, 'Gmail email').toLowerCase();
     const name = required(input.name, 'Account name');
     const clientId = required(input.clientId, 'Gmail OAuth clientId');
@@ -68,10 +70,11 @@ export class AccountEnrollmentService {
     const target = credentialTarget('gmail', email);
     const clientSecretTarget = gmailClientSecretTarget(email);
 
-    return this.persist([
+    const staged = [
       { target, secret: refreshToken },
       { target: clientSecretTarget, secret: clientSecret },
-    ], {
+    ];
+    const account: PendingAccount = {
       name,
       email,
       host: 'imap.gmail.com',
@@ -93,12 +96,25 @@ export class AccountEnrollmentService {
         clientId,
         clientSecretTarget,
       },
-    });
+    };
+    if (verify) {
+      await verify(account, {
+        read(requestedTarget) {
+          let value = staged.find(entry => entry.target === requestedTarget)?.secret;
+          if (value === undefined) return undefined;
+          return {
+            read: () => value,
+            dispose: () => { value = undefined; },
+          };
+        },
+      });
+    }
+    return this.persist(staged, account);
   }
 
   private async persist(
     credentials: Array<{ target: string; secret: string }>,
-    account: Omit<ImapAccount, 'id'>,
+    account: PendingAccount,
   ): Promise<ImapAccount> {
     const snapshots = credentials.map(({ target, secret }) => ({
       ...this.snapshot(target),

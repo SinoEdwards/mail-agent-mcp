@@ -99,6 +99,7 @@ const DEFAULT_SENT_COPY_TIMEOUT_MS = 10_000;
 interface SafeSendToolOptions extends Pick<SafeSendServiceOptions, 'clock' | 'id' | 'ttlMs'> {
   sentCopyTimeoutMs?: number;
   gmailApiService?: GmailApiService;
+  gmailHttps?: boolean;
 }
 
 async function saveSentBestEffort(
@@ -154,16 +155,37 @@ function previewResponse(preview: ReturnType<SafeSendService['preview']>) {
 }
 
 export function safeSendTools(server: McpServer, imapService: ImapService, accountManager: AccountManager, smtpService: SmtpService, options: SafeSendToolOptions = {}): void {
+  const { gmailApiService } = options;
   const sentCopyTimeoutMs = options.sentCopyTimeoutMs ?? DEFAULT_SENT_COPY_TIMEOUT_MS;
   if (!Number.isFinite(sentCopyTimeoutMs) || sentCopyTimeoutMs <= 0) {
     throw new Error('Sent-copy timeout must be a positive finite number');
   }
-  const safeSend = new SafeSendService({ ...options, executor: async ({ accountId, composer }) => {
+  const safeSend = new SafeSendService({ ...options, executor: async ({ accountId, composer, gmailDelivery }) => {
     const account = await accountManager.getAccount(accountId);
     if (!account) throw new Error(`Account ${accountId} not found`);
+    if (gmailDelivery) {
+      if (!gmailApiService || account.user !== gmailDelivery.accountUser) {
+        throw new Error('The Gmail account selected for this draft is no longer available');
+      }
+      const raw = await smtpService.composeRaw(account, composer, { includeBcc: true });
+      try {
+        return { gmailMessage: await gmailApiService.sendRawMessage(account, raw, gmailDelivery.threadId) };
+      } finally {
+        raw.fill(0);
+      }
+    }
     const { rawMessage } = await smtpService.sendEmail(accountId, account, composer as EmailComposer);
     return { secondary: saveSentBestEffort(imapService, accountId, account, rawMessage, sentCopyTimeoutMs) };
   } });
+
+  function usesGmailHttps(account: ImapAccount): boolean {
+    return options.gmailHttps === true && account.auth?.provider === 'gmail' && account.auth.kind === 'oauth2';
+  }
+
+  function preview(accountId: string, account: ImapAccount, composer: EmailComposer, threadId?: string) {
+    const gmailDelivery = usesGmailHttps(account) ? { accountUser: account.user, threadId } : undefined;
+    return previewResponse(safeSend.preview({ accountId, composer, gmailDelivery }));
+  }
 
   server.registerTool('imap_preview_send_email', {
     description: 'Preview and freeze a new email without sending it. Confirm the returned draftId with imap_confirm_send.',
@@ -185,7 +207,7 @@ export function safeSendTools(server: McpServer, imapService: ImapService, accou
     const account = await accountManager.getAccount(accountId);
     if (!account) throw new Error(`Account ${accountId} not found`);
     const composer: EmailComposer = { from: account.email || account.user, to, subject, text: text ?? body, html, cc, bcc: mergeBcc(account.defaultBcc, bcc), replyTo, attachments: await materializeAttachments(attachments) };
-    return previewResponse(safeSend.preview({ accountId, composer }));
+    return preview(accountId, account, composer);
   });
 
   server.registerTool('imap_preview_reply_to_email', {
@@ -218,7 +240,7 @@ export function safeSendTools(server: McpServer, imapService: ImapService, accou
       references: originalEmail.messageId,
       attachments: await materializeAttachments(attachments),
     };
-    return previewResponse(safeSend.preview({ accountId, composer }));
+    return preview(accountId, account, composer);
   });
 
   server.registerTool('imap_preview_forward_email', {
@@ -252,7 +274,7 @@ export function safeSendTools(server: McpServer, imapService: ImapService, accou
         ? await materializeOriginalAttachments(imapService, accountId, folder, uid, originalEmail.attachments)
         : undefined,
     };
-    return previewResponse(safeSend.preview({ accountId, composer }));
+    return preview(accountId, account, composer);
   });
 
   if (options.gmailApiService) {
@@ -281,6 +303,7 @@ export function safeSendTools(server: McpServer, imapService: ImapService, accou
     }, async ({ accountId: rawAccountId, accountName, messageId, text, html, replyAll, bcc, attachments }) => {
       const { accountId, account } = await selectedGmail(rawAccountId, accountName);
       const original = await gmailApi.getMessage(account, messageId);
+      const threadId = usesGmailHttps(account) ? original.threadId : undefined;
       if (!original.from || !original.messageIdHeader) throw new Error('Gmail message lacks reply headers');
       const replyTargets = await parseHeaderAddresses(original.replyTo || original.from);
       if (replyTargets.length === 0) throw new Error('Gmail message lacks a valid reply address');
@@ -291,7 +314,8 @@ export function safeSendTools(server: McpServer, imapService: ImapService, accou
       const composer: EmailComposer = {
         from: account.email || account.user,
         to: recipients,
-        subject: /^Re:/iu.test(original.subject || '') ? original.subject! : 'Re: ' + (original.subject || ''),
+        // Gmail requires the original subject when attaching a message to a thread.
+        subject: threadId || /^Re:/iu.test(original.subject || '') ? original.subject ?? '' : 'Re: ' + (original.subject || ''),
         text,
         html,
         bcc: mergeBcc(account.defaultBcc, bcc),
@@ -299,7 +323,7 @@ export function safeSendTools(server: McpServer, imapService: ImapService, accou
         references: [original.references, original.messageIdHeader].filter(Boolean).join(' '),
         attachments: await materializeAttachments(attachments),
       };
-      return previewResponse(safeSend.preview({ accountId, composer }));
+      return preview(accountId, account, composer, threadId);
     });
 
     server.registerTool('gmail_api_preview_forward_message', {
@@ -343,12 +367,12 @@ export function safeSendTools(server: McpServer, imapService: ImapService, accou
         references: original.messageIdHeader,
         attachments: originalAttachments,
       };
-      return previewResponse(safeSend.preview({ accountId, composer }));
+      return preview(accountId, account, composer);
     });
   }
 
   server.registerTool('imap_confirm_send', {
-    description: 'Send a previously frozen safe-send draft exactly once.',
+    description: 'Confirm a frozen safe-send draft. The server attempts delivery at most once for each draft.',
     inputSchema: {
       draftId: z.string().describe('Opaque draft identifier returned by a safe-send preview tool'),
       confirmed: z.literal(true).describe('Explicit confirmation; only the literal value true is accepted'),

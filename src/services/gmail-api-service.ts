@@ -4,12 +4,13 @@ import { classifyNetworkError } from '../credentials/network-error.js';
 import { createProxyAwareFetch, type ProxyAwareFetch } from '../credentials/proxy-fetch.js';
 import { htmlToMarkdown, normalizeWhitespace } from './html-to-markdown.js';
 
-const BASE_URL = 'https://gmail.googleapis.com/gmail/v1/users/me/';
+const BASE_URL = 'https://gmail.googleapis.com/gmail/v1/users/';
 const DEFAULT_TIMEOUT_MS = 20_000;
 const DEFAULT_MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
 const DEFAULT_MAX_BODY_CHARS = 10_000;
 const MAX_BODY_CHARS = 20_000;
 const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024;
+const MAX_RAW_MESSAGE_BYTES = 35_000_000;
 const MESSAGE_ID = /^[A-Za-z0-9_-]{1,128}$/;
 
 type JsonRecord = Record<string, unknown>;
@@ -200,7 +201,7 @@ export class GmailApiService {
     private readonly options: GmailApiServiceOptions = {},
   ) {}
 
-  private async request(account: ImapAccount, path: string): Promise<unknown> {
+  private async request(account: Omit<ImapAccount, 'id'>, path: string, postBody?: string): Promise<unknown> {
     if (account.auth?.kind !== 'oauth2' || account.auth.provider !== 'gmail') {
       throw new Error('Gmail API requires a Gmail OAuth account');
     }
@@ -213,13 +214,22 @@ export class GmailApiService {
       throw new Error('Gmail API OAuth authentication unavailable');
     }
 
-    const transport = (this.options.transport ?? createProxyAwareFetch)();
+    let transport: ProxyAwareFetch;
+    try {
+      transport = (this.options.transport ?? createProxyAwareFetch)();
+    } catch {
+      throw new Error('Gmail API HTTP transport unavailable');
+    }
     try {
       let response: Response;
       try {
-        response = await transport.fetch(BASE_URL + path, {
-          method: 'GET',
-          headers: { authorization: 'Bearer ' + token },
+        const headers: Record<string, string> = { authorization: 'Bearer ' + token };
+        const userId = postBody === undefined ? 'me' : encodeURIComponent(account.user.trim());
+        if (postBody !== undefined) headers['content-type'] = 'application/json';
+        response = await transport.fetch(BASE_URL + userId + '/' + path, {
+          method: postBody === undefined ? 'GET' : 'POST',
+          headers,
+          body: postBody,
           redirect: 'error',
           signal: AbortSignal.timeout(this.options.timeoutMs ?? DEFAULT_TIMEOUT_MS),
         });
@@ -234,6 +244,33 @@ export class GmailApiService {
     } finally {
       await transport.close().catch(() => undefined);
     }
+  }
+
+  async verifyAccount(account: Omit<ImapAccount, 'id'>): Promise<void> {
+    const data = await this.request(account, 'profile?fields=emailAddress');
+    if (!record(data) || !requiredString(data.emailAddress)) {
+      throw new Error('Gmail API returned an invalid account profile');
+    }
+    if (data.emailAddress.toLowerCase() !== account.user.trim().toLowerCase()) {
+      throw new Error('Gmail API account does not match the configured mailbox');
+    }
+  }
+
+  async sendRawMessage(account: ImapAccount, raw: Buffer, threadId?: string): Promise<GmailApiMessageReference> {
+    if (!account.user.includes('@')) throw new Error('Gmail API send requires a configured mailbox email address');
+    if (raw.length === 0 || raw.length > MAX_RAW_MESSAGE_BYTES) {
+      throw new Error('Gmail API requires a non-empty MIME message of at most 35 MB');
+    }
+    if (threadId !== undefined && !MESSAGE_ID.test(threadId)) {
+      throw new Error('Invalid Gmail thread ID');
+    }
+    const body = JSON.stringify({ raw: raw.toString('base64url'), threadId });
+    const data = await this.request(account, 'messages/send?fields=id,threadId', body);
+    if (!record(data) || !requiredString(data.id) || !MESSAGE_ID.test(data.id)
+      || !requiredString(data.threadId) || !MESSAGE_ID.test(data.threadId)) {
+      throw new Error('Gmail API returned an invalid send response');
+    }
+    return { id: data.id, threadId: data.threadId };
   }
 
   async listLabels(account: ImapAccount): Promise<GmailApiLabel[]> {

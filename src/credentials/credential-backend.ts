@@ -9,6 +9,8 @@ export interface CredentialBackend {
   delete(target: string): boolean;
 }
 
+export type CredentialReader = Pick<CredentialBackend, 'read'>;
+
 export type CredentialProvider = 'qq' | 'gmail';
 
 function normalizedAccount(account: string): string {

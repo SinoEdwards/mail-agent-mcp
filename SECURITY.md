@@ -22,7 +22,7 @@ Tests use explicitly named `SYNTHETIC_*` fixtures assembled from harmless runtim
 ## Mail and tool boundaries
 
 - Read tools return mail to the connected MCP client/model. That client may log or retain tool results.
-- Registered sending uses preview tools followed by imap_confirm_send. Within one running process, confirmation permits at most one SMTP attempt per frozen draft; ambiguous outcomes are not automatically retried, and draft state does not survive restart. Legacy direct-send handlers are not registered.
+- Registered sending uses a frozen preview followed by `imap_confirm_send`. Confirmation permits at most one SMTP or Gmail HTTPS delivery attempt per draft. An ambiguous outcome blocks retries and transport changes for that draft. Draft state lives in memory for the life of the process.
 - Delete, move, flag, keyword, folder, draft, account, and spam-mutation tools modify mailbox or local state.
 - IMAP_MCP_READ_ONLY=true exposes only the documented mailbox-read-only subset. IMAP_MCP_ENABLED_TOOLS is an explicit allowlist and takes precedence. Attachment download can still write a file inside the attachment root, so this is not host-filesystem-read-only.
 - Attachment paths are confined to IMAP_DOWNLOAD_DIR or the default downloads root. This is a path boundary, not a sandbox against another process running as the same OS user.
@@ -30,7 +30,7 @@ Tests use explicitly named `SYNTHETIC_*` fixtures assembled from harmless runtim
 
 ## Network and privacy
 
-The project contains no telemetry. Expected outbound connections are to configured IMAP/SMTP providers and Gmail OAuth endpoints. A browser is opened for Gmail authorization. `HTTP_PROXY`, `HTTPS_PROXY`, and `NO_PROXY` are inherited by Gmail token HTTP requests and as the default proxy policy for IMAP/SMTP transports. `IMAP_MCP_MAIL_PROXY` optionally overrides the mail transport proxy with a supported HTTP CONNECT, HTTPS, or SOCKS URL. A proxy is a trusted network intermediary: never commit credential-bearing proxy URLs, and keep end-to-end TLS validation enabled.
+The project contains no telemetry. Expected outbound connections are to configured IMAP/SMTP providers and Google OAuth and Gmail API endpoints. A browser opens for Gmail authorization. `HTTP_PROXY`, `HTTPS_PROXY`, and `NO_PROXY` apply to Gmail HTTP requests and set the default proxy policy for IMAP/SMTP. `IMAP_MCP_MAIL_PROXY` overrides the IMAP/SMTP proxy with a supported HTTP CONNECT, HTTPS, or SOCKS URL. Keep credential-bearing proxy URLs out of the repository and keep end-to-end TLS validation enabled.
 
 The optional setup UI binds only to 127.0.0.1. Do not expose it through a LAN bind, port forwarding, tunneling, or a reverse proxy. It has not been designed as a remote administration surface; remote access would require a separate authentication, authorization, CSRF, and session-security design.
 

@@ -4,15 +4,17 @@ import { createInterface } from 'node:readline/promises';
 import open from 'open';
 import { AccountAuthResolver } from './credentials/account-auth.js';
 import { AccountEnrollmentService } from './credentials/account-enrollment.js';
-import type { CredentialBackend } from './credentials/credential-backend.js';
+import type { CredentialBackend, CredentialReader } from './credentials/credential-backend.js';
 import { credentialTargetsForAccount, gmailClientSecretTargetsForAccount } from './credentials/credential-backend.js';
 import { CredentialRollbackError, rotateCredential, type CredentialRotationOptions } from './credentials/credential-rotation.js';
 import { runGmailOAuthLoopback } from './credentials/gmail-oauth-loopback.js';
 import { createGmailAccessTokenExchange } from './credentials/gmail-token-exchange.js';
 import { WindowsCredentialBackend } from './credentials/windows-credential-backend.js';
 import { AccountManager } from './services/account-manager.js';
+import { GmailApiService } from './services/gmail-api-service.js';
 import { ImapService } from './services/imap-service.js';
 import type { ImapAccount } from './types/index.js';
+import { gmailHttpsEnabled } from './utils/gmail-transport.js';
 
 type Provider = 'qq' | 'gmail';
 
@@ -31,6 +33,7 @@ export interface EnrollmentCliDependencies {
   runGmailOAuth?: typeof runGmailOAuthLoopback;
   openBrowser?: (url: string) => void | Promise<void>;
   authenticateOnly?: (account: ImapAccount, credentials: CredentialBackend) => Promise<void>;
+  verifyGmailHttps?: (account: Omit<ImapAccount, 'id'>, credentials: CredentialReader) => Promise<void>;
   writeOutput?: (text: string) => void;
 }
 
@@ -72,11 +75,17 @@ function parseProvider(value: string | undefined): Provider | undefined {
   return normalized === 'qq' || normalized === 'gmail' ? normalized : undefined;
 }
 
+async function verifyGmailHttps(account: Omit<ImapAccount, 'id'>, credentials: CredentialReader): Promise<void> {
+  const resolver = new AccountAuthResolver(credentials, createGmailAccessTokenExchange({ credentials }));
+  await new GmailApiService(resolver).verifyAccount(account);
+}
+
 export async function runEnrollmentCli(
   argv: readonly string[] = process.argv.slice(2),
   dependencies: EnrollmentCliDependencies = {},
 ): Promise<void> {
   const writeOutput = dependencies.writeOutput ?? ((text: string) => process.stdout.write(text));
+  const verifyHttps = dependencies.verifyGmailHttps ?? verifyGmailHttps;
   const command = argv[0]?.trim().toLowerCase();
   if (command === '--help' || command === '-h') {
     writeOutput(
@@ -85,7 +94,8 @@ export async function runEnrollmentCli(
       + '  qq         Enroll a QQ Mail account using an authorization code\n'
       + '  gmail      Enroll a Gmail account using installed-app OAuth\n'
       + '  qq-repair  Replace and verify a selected credential-backed QQ account\n'
-      + '  gmail-repair  Reauthorize and verify a selected Gmail account\n',
+      + '  gmail-repair  Reauthorize and verify a selected Gmail account\n'
+      + '\nSet IMAP_MCP_GMAIL_TRANSPORT=https to verify Gmail using HTTPS.\n',
     );
     return;
   }
@@ -201,6 +211,7 @@ export async function runEnrollmentCli(
     }
 
     if (argv[0]?.trim().toLowerCase() === 'gmail-repair') {
+      const gmailHttps = gmailHttpsEnabled();
       if (argv.length > 2) {
         throw new Error('Gmail repair accepts at most one account selector');
       }
@@ -255,6 +266,10 @@ export async function runEnrollmentCli(
             ?? (async (url) => { await open(url); }),
         });
         const verify = async (): Promise<void> => {
+          if (gmailHttps) {
+            await verifyHttps(account, credentials);
+            return;
+          }
           if (dependencies.authenticateOnly) {
             await dependencies.authenticateOnly(account, credentials);
             return;
@@ -292,11 +307,13 @@ export async function runEnrollmentCli(
       if (!provider) writeOutput('Provider must be qq or gmail.\n');
     }
 
+    const gmailHttps = provider === 'gmail' && gmailHttpsEnabled();
     const email = await ask('Email address');
     const name = await ask('Account name', { defaultValue: email });
+    const credentials = dependencies.credentials ?? new WindowsCredentialBackend();
     const enrollment = new AccountEnrollmentService(
-      dependencies.credentials ?? new WindowsCredentialBackend(),
-      new AccountManager(),
+      credentials,
+      new AccountManager(credentials),
     );
 
     if (provider === 'qq') {
@@ -317,11 +334,12 @@ export async function runEnrollmentCli(
       secret: true,
     });
     writeOutput('Opening Gmail authorization in your browser...\n');
-    const { refreshToken } = await runGmailOAuthLoopback({
+    const oauth = dependencies.runGmailOAuth ?? runGmailOAuthLoopback;
+    const { refreshToken } = await oauth({
       clientId,
       clientSecret,
       loginHint: email,
-      openBrowser: async (url) => { await open(url); },
+      openBrowser: dependencies.openBrowser ?? (async (url) => { await open(url); }),
     });
     const account = await enrollment.enrollGmail({
       email,
@@ -329,7 +347,7 @@ export async function runEnrollmentCli(
       clientId,
       clientSecret,
       refreshToken,
-    });
+    }, gmailHttps ? verifyHttps : undefined);
     writeOutput(`Gmail account enrolled: ${account.id}\n`);
   } finally {
     if (output) output.muted = false;
