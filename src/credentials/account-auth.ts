@@ -1,14 +1,16 @@
 ﻿import type { ImapAccount } from '../types/index.js';
-import type { CredentialBackend, SecretHandle } from './credential-backend.js';
+import type { CredentialReader, SecretHandle } from './credential-backend.js';
 import { credentialTargetsForAccount, gmailClientSecretTargetsForAccount } from './credential-backend.js';
 
 export type ResolvedAccountAuth =
   | { kind: 'password'; user: string; password: string }
   | { kind: 'oauth2'; user: string; accessToken: string };
 
+type AccountAuthConfig = Omit<ImapAccount, 'id'>;
+
 export type GmailAccessTokenExchange = (
   refreshToken: string,
-  account: ImapAccount,
+  account: AccountAuthConfig,
 ) => Promise<string> | string;
 
 function readSecret(handle: SecretHandle): string {
@@ -23,7 +25,7 @@ function readSecret(handle: SecretHandle): string {
   }
 }
 
-export function assertCredentialTarget(account: ImapAccount): void {
+export function assertCredentialTarget(account: AccountAuthConfig): void {
   if (!account.auth) return;
   const validProviderKind =
     (account.auth.provider === 'qq' && account.auth.kind === 'credential')
@@ -45,12 +47,12 @@ export function assertCredentialTarget(account: ImapAccount): void {
 
 export class AccountAuthResolver {
   constructor(
-    private readonly backend?: CredentialBackend,
+    private readonly backend?: CredentialReader,
     private readonly gmailAccessTokenExchange?: GmailAccessTokenExchange,
   ) {}
 
   async resolve(
-    account: ImapAccount,
+    account: AccountAuthConfig,
     protocol: 'imap' | 'smtp' = 'imap',
   ): Promise<ResolvedAccountAuth> {
     if (!account.auth) {

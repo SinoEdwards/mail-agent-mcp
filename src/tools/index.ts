@@ -10,6 +10,7 @@ import { spamTools } from './spam-tools.js';
 import { safeSendTools } from './safe-send-tools.js';
 import { GmailApiService } from '../services/gmail-api-service.js';
 import { gmailApiTools } from './gmail-api-tools.js';
+import { gmailHttpsEnabled } from '../utils/gmail-transport.js';
 
 const BLOCKED_DIRECT_SEND_TOOLS = new Set([
   'imap_send_email',
@@ -147,6 +148,7 @@ export function registerTools(
   gmailApiService: GmailApiService,
 ): void {
   const enabled = resolveEnabledTools();
+  const gmailHttps = gmailHttpsEnabled();
 
   // When `enabled` is null no restriction is configured, so the registrars get
   // the raw server and every tool is registered (original behavior). Otherwise
@@ -156,12 +158,12 @@ export function registerTools(
   const target = createFilteredServer(server, enabled, seen, registered);
 
   // Register account management tools
-  accountTools(target, accountManager, imapService, smtpService);
+  accountTools(target, accountManager, imapService, smtpService, gmailHttps ? gmailApiService : undefined);
 
   // Register email operation tools
   emailTools(target, imapService, accountManager, smtpService);
 
-  safeSendTools(target, imapService, accountManager, smtpService, { gmailApiService });
+  safeSendTools(target, imapService, accountManager, smtpService, { gmailApiService, gmailHttps });
 
   gmailApiTools(target, accountManager, gmailApiService);
 

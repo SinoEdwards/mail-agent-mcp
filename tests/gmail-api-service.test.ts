@@ -10,13 +10,13 @@ const gmail = {
 } as ImapAccount;
 const SYNTHETIC_ACCESS_TOKEN = ['synthetic', 'token'].join('-');
 
-function setup(reply: (url: URL) => Response) {
+function setup(reply: (url: URL, init?: RequestInit) => Response, method = 'GET') {
   const authResolver = { resolve: vi.fn().mockResolvedValue({ kind: 'oauth2', accessToken: SYNTHETIC_ACCESS_TOKEN }) };
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-    expect(init?.headers).toEqual({ authorization: 'Bearer ' + SYNTHETIC_ACCESS_TOKEN });
-    expect(init?.method).toBe('GET');
+    expect(init?.headers).toMatchObject({ authorization: 'Bearer ' + SYNTHETIC_ACCESS_TOKEN });
+    expect(init?.method).toBe(method);
     expect(init?.redirect).toBe('error');
-    return reply(new URL(input.toString()));
+    return reply(new URL(input.toString()), init);
   });
   const close = vi.fn().mockResolvedValue(undefined);
   const service = new GmailApiService(authResolver as any, {
@@ -26,6 +26,43 @@ function setup(reply: (url: URL) => Response) {
 }
 
 describe('GmailApiService', () => {
+  it('verifies the OAuth mailbox without reading any messages', async () => {
+    const { service } = setup(url => {
+      expect(url.pathname).toBe('/gmail/v1/users/me/profile');
+      expect(url.searchParams.get('fields')).toBe('emailAddress');
+      return Response.json({ emailAddress: 'Owner@Example.test' });
+    });
+    await expect(service.verifyAccount(gmail)).resolves.toBeUndefined();
+
+    const mismatch = setup(() => Response.json({ emailAddress: 'different@example.test' }));
+    await expect(mismatch.service.verifyAccount(gmail))
+      .rejects.toThrow('Gmail API account does not match the configured mailbox');
+  });
+
+  it('posts base64url MIME to the configured Gmail mailbox and returns Gmail IDs', async () => {
+    const raw = Buffer.from('To: receiver@example.test\r\nSubject: Test\r\n\r\nExample');
+    const { service, close, fetchMock } = setup((url, init) => {
+      expect(url.pathname).toBe('/gmail/v1/users/owner%40example.test/messages/send');
+      expect(init?.headers).toMatchObject({ 'content-type': 'application/json' });
+      expect(JSON.parse(String(init?.body))).toEqual({
+        raw: raw.toString('base64url'), threadId: 'thread-id',
+      });
+      return Response.json({ id: 'sent-id', threadId: 'thread-id' });
+    }, 'POST');
+    await expect(service.sendRawMessage(gmail, raw, 'thread-id'))
+      .resolves.toEqual({ id: 'sent-id', threadId: 'thread-id' });
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(close).toHaveBeenCalledOnce();
+  });
+
+  it('tries a failing Gmail send once and omits the provider error body', async () => {
+    const { service, close, fetchMock } = setup(() => new Response('synthetic provider detail', { status: 503 }), 'POST');
+    await expect(service.sendRawMessage(gmail, Buffer.from('example')))
+      .rejects.toThrow('Gmail API request failed with status 503');
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(close).toHaveBeenCalledOnce();
+  });
+
   it('lists labels through a bounded read-only request', async () => {
     const { service, fetchMock, close } = setup(url => {
       expect(url.pathname).toBe('/gmail/v1/users/me/labels');

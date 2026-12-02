@@ -148,10 +148,11 @@ export class SmtpService {
     };
   }
 
-  // Build the raw RFC 822 message without sending. Used for drafts and Sent-folder copies.
-  async composeRaw(account: ImapAccount, email: EmailComposer): Promise<Buffer> {
-    const compiled = new MailComposer(this.toMailOptions(account, email));
-    return compiled.compile().build();
+  // Gmail API uses the Bcc header to route delivery without an SMTP envelope.
+  async composeRaw(account: ImapAccount, email: EmailComposer, options: { includeBcc?: boolean } = {}): Promise<Buffer> {
+    const message = new MailComposer(this.toMailOptions(account, email)).compile();
+    if (options.includeBcc) message.keepBcc = true;
+    return message.build();
   }
 
   async sendEmail(accountId: string, account: ImapAccount, email: EmailComposer): Promise<{ messageId: string; rawMessage?: Buffer }> {

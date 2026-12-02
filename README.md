@@ -5,7 +5,7 @@
 [![Node.js >=22.12](https://img.shields.io/badge/node-%3E%3D22.12-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
 ![Status: Public Preview](https://img.shields.io/badge/status-public_preview-orange.svg)
 
-Mail Agent MCP is a local-first TypeScript stdio MCP server that gives AI agents a controlled Gmail and QQ Mail interface for IMAP search/read/organization, attachments, and preview-confirmed SMTP sending.
+Mail Agent MCP is a local-first TypeScript stdio MCP server for Gmail and QQ Mail. It supports mailbox search, reading, organization, attachments, and preview-confirmed sending through SMTP or the Gmail HTTPS API.
 
 Gmail uses OAuth 2.0; QQ Mail uses provider authorization codes. On Windows, provider secrets stay in Windows Credential Manager instead of account JSON.
 
@@ -17,7 +17,7 @@ Gmail uses OAuth 2.0; QQ Mail uses provider authorization codes. On Windows, pro
 - QQ Mail IMAP/SMTP enrollment with hidden authorization-code input and rollback-safe credential repair.
 - IMAP search, read, recent mail, folders, flags, keywords, move, guarded delete, drafts, and attachments.
 - Gmail HTTPS API tools for labels, search, metadata, bounded text/Markdown bodies, and bounded attachment downloads when Gmail IMAP is unavailable.
-- Preview-confirmed sending, including Gmail API-ID reply/forward previews when Gmail IMAP is unavailable.
+- Optional Gmail HTTPS mode for account verification, reading, and preview-confirmed sending, replying, and forwarding.
 - Read-only mode and explicit MCP tool allowlists.
 - Attachment path confinement with a configurable local root.
 - Local stdio transport; no hosted service and no telemetry in project code.
@@ -26,7 +26,7 @@ Gmail uses OAuth 2.0; QQ Mail uses provider authorization codes. On Windows, pro
 
 | Provider | Authentication | Receive | Send | Enrollment |
 | --- | --- | --- | --- | --- |
-| Gmail / Google Workspace | OAuth 2.0 desktop client, PKCE, refresh token | Gmail API read tools or IMAP | SMTP OAuth2; Gmail saves its own Sent copy, so no IMAP append by default | Windows CLI |
+| Gmail / Google Workspace | OAuth 2.0 desktop client, PKCE, refresh token | Gmail API read tools or IMAP | SMTP OAuth2 by default, with an opt-in Gmail HTTPS API route | Windows CLI |
 | QQ Mail | QQ authorization code | IMAP | SMTP | Windows CLI |
 | Other IMAP/SMTP providers | Legacy password/app-password account path | IMAP | SMTP | Legacy tools/web setup |
 
@@ -34,7 +34,7 @@ The hardened Credential Manager enrollment path is currently Windows-only. Gener
 
 ## MCP tools
 
-The server exposes 48 tools in full mode. Existing tools use the `imap_` prefix; Gmail HTTPS tools use `gmail_api_`.
+The server exposes 48 tools in full mode. The `gmail_api_` tools read and preview by Gmail API ID. Safe-send confirmation uses `imap_confirm_send` for both transports.
 
 - Accounts: imap_add_account, imap_update_account, imap_list_accounts, imap_remove_account, imap_connect, imap_disconnect, imap_test_account.
 - Read/search: imap_search_emails, imap_get_email, imap_get_latest_emails, imap_find_thread_messages, imap_find_email_by_message_id.
@@ -115,6 +115,21 @@ Common failures:
 - token refresh fails: verify proxy connectivity, client configuration, and that the grant was not revoked.
 - Credential Manager failure: run in the same Windows user session and do not paste secrets into command arguments.
 
+### Gmail HTTPS mode
+
+Set `IMAP_MCP_GMAIL_TRANSPORT=https` in the MCP server's environment and restart the server. A previously enrolled Gmail account can use the existing OAuth grant. Use the Gmail address shown by the Google account for enrollment. To verify a new enrollment or reauthorize over HTTPS, set the same variable in the terminal before running `gmail` or `gmail-repair`.
+
+    $env:IMAP_MCP_GMAIL_TRANSPORT = "https"
+    node dist/enroll.js gmail
+
+For a separate Codex MCP entry, start from a built clone:
+
+    codex mcp add --env IMAP_MCP_GMAIL_TRANSPORT=https mail-agent-gmail -- node "$PWD\dist\index.js"
+
+`imap_test_account` verifies the mailbox identity over HTTPS. Use the Gmail API tools to search and read. For a new message, call `imap_preview_send_email`. For replies and forwards by Gmail API ID, use the corresponding `gmail_api_preview_*` tool. Present the frozen preview and obtain approval before calling `imap_confirm_send` with `confirmed: true`.
+
+An HTTPS preview shows `summary.transport: "gmail-api"`. A successful confirmation returns `gmailMessage.id` and `gmailMessage.threadId`. Gmail saves the Sent copy. The `saveToSent` and `sentFolder` settings control IMAP appends for SMTP delivery. See the [Gmail API sending reference](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages/send).
+
 ## QQ Mail setup
 
 1. Enable IMAP and SMTP in QQ Mail settings.
@@ -155,7 +170,7 @@ Gmail authorization opens in the browser; the token endpoint request is made by 
     $env:NO_PROXY = "127.0.0.1,localhost"
     $env:IMAP_MCP_MAIL_PROXY = "http://proxy-host:proxy-port"
 
-`HTTP_PROXY` and `HTTPS_PROXY` are inherited by Gmail OAuth/token requests and, unless `IMAP_MCP_MAIL_PROXY` is set, by IMAP/SMTP transports launched from the same CLI or MCP process. `IMAP_MCP_MAIL_PROXY` remains the explicit mail-transport override. `NO_PROXY` applies to provider hosts and should include the loopback OAuth callback. Do not commit credential-bearing proxy URLs; TLS validation remains enabled.
+`HTTP_PROXY` and `HTTPS_PROXY` apply to Gmail OAuth and API requests. IMAP and SMTP also use them by default, with `IMAP_MCP_MAIL_PROXY` available as an override for those transports. Include the loopback OAuth callback in `NO_PROXY`. Keep TLS validation enabled and credential-bearing proxy URLs out of the repository.
 
 ## Configuration reference
 
@@ -165,6 +180,7 @@ Existing process environment values take precedence over values loaded from `.en
 | --- | --- |
 | `IMAP_MCP_ENABLED_TOOLS` | Comma-separated MCP tool allowlist; names may omit the `imap_` prefix. |
 | `IMAP_MCP_READ_ONLY` | Truthy values (`1`, `true`, `yes`, `on`) expose the 21-tool mailbox-read-only subset, including five Gmail API read tools. |
+| `IMAP_MCP_GMAIL_TRANSPORT` | `smtp` by default. Set `https` to verify Gmail accounts and deliver confirmed Gmail drafts over the API. |
 | `IMAP_DOWNLOAD_DIR` | Root for uploaded and downloaded attachment files. |
 | `IMAP_MCP_CONFIG_DIR` | Optional account-metadata directory override for isolated profiles and clean-room testing; defaults to `~/.imap-mcp`. |
 | `IMAP_MAX_UPLOAD_SIZE` | Maximum decoded attachment upload size in bytes; default 25 MiB. |
@@ -187,7 +203,7 @@ Existing process environment values take precedence over values loaded from `.en
 - Removing a provider-bound account deletes its bound Credential Manager entries transactionally; a persistence failure restores both account metadata and credentials when possible.
 - accounts.json contains provider/account metadata and credential target references, not those provider secrets.
 - The connected MCP client and model can receive email bodies returned by read tools. Review that client's data policy.
-- Sending is preview-confirmed. Within one running server process, each frozen draft permits at most one send attempt; an ambiguous SMTP outcome is not retried automatically. Draft IDs and state are in memory and do not survive a restart. Delete, move, flag, folder, account, spam-mutation, and draft tools still modify state.
+- Sending is preview-confirmed. A frozen draft permits at most one send attempt in the running server. An ambiguous outcome blocks retries and transport changes for that draft. Draft IDs and state live in memory for the life of the process. Delete, move, flag, folder, account, spam-mutation, and draft tools modify state.
 - Set IMAP_MCP_READ_ONLY=true for a 21-tool mailbox-read-only surface, or IMAP_MCP_ENABLED_TOOLS for an explicit allowlist. This mode is not filesystem-read-only: attachment download tools may save files inside the attachment root.
 - Attachment paths are confined to IMAP_DOWNLOAD_DIR or, by default, the current user's Downloads/imap-attachments directory.
 - The legacy generic-provider account path may store an AES-encrypted password in ~/.imap-mcp/accounts.json with a colocated local key. This protects against casual plaintext disclosure, not an attacker who can read both files. Use hardened provider enrollment for Gmail and QQ Mail.
@@ -219,7 +235,7 @@ Configuration metadata lives under ~/.imap-mcp. Provider secrets are resolved in
 - mail-agent-enroll prompts instead of showing help: rebuild with npm run build.
 - Gmail token endpoint cannot connect: set HTTP_PROXY/HTTPS_PROXY before launching, keep 127.0.0.1 in NO_PROXY, and verify the proxy accepts HTTPS CONNECT.
 - Gmail or QQ IMAP/SMTP cannot connect while OAuth works: set `IMAP_MCP_MAIL_PROXY` to a trusted HTTP CONNECT or SOCKS proxy.
-- Gmail IMAP fails while Gmail API works: use Gmail API tools to read messages and download bounded attachments. Gmail API reply/forward previews can freeze a draft, but sending still requires SMTP and a separate `imap_confirm_send` confirmation. Gmail SMTP normally places its own Sent copy; the server skips a second IMAP append unless `saveToSent` is explicitly true. API read success is not delivery proof.
+- When Gmail IMAP or SMTP is unavailable, use Gmail API read tools and enable [Gmail HTTPS mode](#gmail-https-mode) for account verification and confirmed sends. Use Gmail API reply and forward previews with opaque Gmail IDs. IMAP folder and message-state operations still require an IMAP connection.
 - IMAP From/To/Subject search returns no match even though a recent message exists: the server checks message headers locally for metadata-only searches when the folder has at most 500 messages. Larger folders and body searches still depend on the provider's SEARCH behavior; use a recent-mail listing to cross-check an unexpected empty result.
 - QQ authentication fails: generate a new authorization code and run qq-repair, adding an account selector when more than one QQ account exists.
 - Gmail authorization or refresh fails: run gmail-repair for the affected account; the command obtains a fresh refresh token through browser OAuth.

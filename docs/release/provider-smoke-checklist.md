@@ -33,6 +33,12 @@ Run this manually from a fresh Windows user profile or isolated HOME. Existing C
 - [ ] Run node dist/enroll.js gmail-repair ACCOUNT_ID_OR_NAME; verify success and unchanged account metadata.
 - [ ] Simulate a rejected replacement using mocks only; rollback tests remain PASS.
 
+### Gmail HTTPS mode
+
+- [ ] Start the read-only MCP server with `IMAP_MCP_GMAIL_TRANSPORT=https`. Verify that `imap_test_account` succeeds and reports `transport: "gmail-api"`. Record only the status.
+- [ ] Verify OAuth enrollment or reauthorization with the same environment option in a disposable test profile. Record only the status.
+- [ ] Exercise preview and confirmation using the automated tests with mocked Gmail responses.
+
 ## QQ Mail
 
 - [ ] Enable IMAP/SMTP and generate a fresh provider authorization code.

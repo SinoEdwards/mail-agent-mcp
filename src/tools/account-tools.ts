@@ -1,5 +1,6 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { AccountManager } from '../services/account-manager.js';
+import type { GmailApiService } from '../services/gmail-api-service.js';
 import { ImapService } from '../services/imap-service.js';
 import { SmtpService } from '../services/smtp-service.js';
 import { z } from 'zod';
@@ -8,7 +9,8 @@ export function accountTools(
   server: McpServer,
   accountManager: AccountManager,
   imapService: ImapService,
-  smtpService: SmtpService
+  smtpService: SmtpService,
+  gmailApiService?: GmailApiService,
 ): void {
   // Add account tool
   server.registerTool('imap_add_account', {
@@ -245,7 +247,7 @@ export function accountTools(
 
   // Test account connection tool (without re-entering password)
   server.registerTool('imap_test_account', {
-    description: 'Test an existing account connection without re-entering credentials. Validates IMAP connectivity and returns folder count and message count.',
+    description: 'Test account access using the configured Gmail HTTPS mode or the IMAP connection. IMAP checks can include folder and message counts.',
     inputSchema: {
       accountId: z.string().describe('Account ID to test'),
     }
@@ -255,7 +257,18 @@ export function accountTools(
       throw new Error(`Account ${accountId} not found`);
     }
 
-    const result = await imapService.testConnection(account);
+    const gmailApi = account.auth?.provider === 'gmail' ? gmailApiService : undefined;
+    let result: Awaited<ReturnType<ImapService['testConnection']>>;
+    if (gmailApi) {
+      try {
+        await gmailApi.verifyAccount(account);
+        result = { success: true };
+      } catch (error) {
+        result = { success: false, error: error instanceof Error ? error.message : 'Gmail API verification failed' };
+      }
+    } else {
+      result = await imapService.testConnection(account);
+    }
 
     return {
       content: [{
@@ -263,7 +276,7 @@ export function accountTools(
         text: JSON.stringify({
           accountId,
           accountName: account.name,
-          host: account.host,
+          ...(gmailApi ? { transport: 'gmail-api' } : { host: account.host }),
           ...result,
         }, null, 2)
       }]

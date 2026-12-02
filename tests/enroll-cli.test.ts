@@ -242,6 +242,23 @@ describe('gmail-repair enrollment CLI', () => {
     expect(state.output.join('')).not.toContain('dummy-new-refresh-token');
   });
 
+  it('uses Gmail HTTPS verification during rotation when requested', async () => {
+    vi.stubEnv('IMAP_MCP_GMAIL_TRANSPORT', 'https');
+    try {
+      const state = gmailSetup();
+      const verifyGmailHttps = vi.fn(async () => undefined);
+      await runEnrollmentCli(['gmail-repair'], { ...state.deps, verifyGmailHttps });
+      expect(state.rotate).toHaveBeenCalledOnce();
+      expect(verifyGmailHttps).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'gmail-account' }),
+        state.deps.credentials,
+      );
+      expect(state.authenticateOnly).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('selects one Gmail account from multiple eligible accounts', async () => {
     const second = gmailAccount('second@gmail.com');
     second.id = 'second-gmail';
