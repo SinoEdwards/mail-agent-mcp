@@ -1,19 +1,20 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-  "name": "io.github.SinoEdwards/mail-agent-mcp",
+  "name": "io.github.SinoEdwards/qqmail-gmail-agent-mcp",
   "title": "QQ Mail + Gmail | Mail Agent MCP",
-  "description": "Check QQ Mail and Gmail in one call. Read Gmail over HTTPS. Preview and confirm before sending.",
-  "websiteUrl": "https://github.com/SinoEdwards/mail-agent-mcp#quick-start",
+  "description": "QQ Mail (QQMail) and Gmail on Windows x64. Unread counts by default. Gmail HTTPS and inbox digest.",
+  "websiteUrl": "https://github.com/SinoEdwards/mail-agent-mcp#install-the-windows-bundle",
   "repository": {
     "url": "https://github.com/SinoEdwards/mail-agent-mcp",
     "source": "github"
   },
-  "version": "0.2.0",
+  "version": "0.2.1",
   "packages": [
     {
-      "registryType": "npm",
-      "identifier": "mail-agent-mcp",
-      "version": "0.2.0",
+      "registryType": "mcpb",
+      "identifier": "https://github.com/SinoEdwards/mail-agent-mcp/releases/download/v0.2.1/mail-agent-mcp-0.2.1-win32-x64.mcpb",
+      "fileSha256": "b4c319ebe9cc39a4bd2d7c12146fb3711b148415a148ac717660840a8721d0c2",
+      "version": "0.2.1",
       "transport": {
         "type": "stdio"
       }

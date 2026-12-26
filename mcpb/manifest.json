@@ -1,0 +1,56 @@
+{
+  "manifest_version": "0.3",
+  "name": "mail-agent-mcp",
+  "display_name": "QQ Mail + Gmail | Mail Agent MCP",
+  "version": "0.2.1",
+  "description": "Check QQ Mail and Gmail in one call. Windows x64. Counts only by default. Gmail over HTTPS.",
+  "author": {
+    "name": "SinoEdwards",
+    "url": "https://github.com/SinoEdwards"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/SinoEdwards/mail-agent-mcp"
+  },
+  "homepage": "https://github.com/SinoEdwards/mail-agent-mcp#install-the-windows-bundle",
+  "license": "MIT",
+  "keywords": [
+    "QQMail",
+    "QQ邮箱",
+    "Gmail",
+    "email",
+    "unread",
+    "inbox"
+  ],
+  "compatibility": {
+    "platforms": [
+      "win32"
+    ],
+    "runtimes": {
+      "node": ">=22.12.0"
+    }
+  },
+  "server": {
+    "type": "node",
+    "entry_point": "server/start.mjs",
+    "mcp_config": {
+      "command": "node",
+      "args": [
+        "${__dirname}/server/start.mjs"
+      ],
+      "env": {
+        "MAIL_AGENT_ACCESS": "${user_config.access}"
+      }
+    }
+  },
+  "user_config": {
+    "access": {
+      "type": "string",
+      "title": "Mailbox access",
+      "description": "counts (unread totals only), digest (accounts and recent headers), read-only (includes attachment downloads), or full (also allows mailbox changes and confirmed sending).",
+      "default": "counts",
+      "required": false
+    }
+  },
+  "tools_generated": true
+}

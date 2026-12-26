@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-27
+
+- Added a Windows x64 MCPB with production dependencies, local enrollment and Gmail HTTPS by default.
+- Scoped bundle access to unread counts by default. Choose digest, read-only or full explicitly.
+- Added isolated archive verification and a manual GitHub OIDC workflow for Registry publication.
+
 ## [0.2.0] - 2026-12-27
 
 ### Added

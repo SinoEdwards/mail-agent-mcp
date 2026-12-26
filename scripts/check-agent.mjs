@@ -7,6 +7,8 @@ import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 
+const bundle = process.argv[2];
+const entry = bundle ?? fileURLToPath(new URL('../dist/index.js', import.meta.url));
 const dir = await mkdtemp(join(tmpdir(), 'mail-agent-discovery-'));
 const minimal = ['imap_list_accounts', 'mail_inbox_digest'];
 try {
@@ -14,15 +16,18 @@ try {
     ['counts', ['--counts'], { IMAP_MCP_ENABLED_TOOLS: 'mail_inbox_counts,imap_confirm_send' }],
     ['digest', ['--digest'], {}],
     ['read-only', ['--read-only'], {}],
-    ['digest', [], { IMAP_MCP_ENABLED_TOOLS: minimal.join(',') }],
+    [bundle ? 'counts' : 'digest', [], bundle ? {} : { IMAP_MCP_ENABLED_TOOLS: minimal.join(',') }],
     ['full', [], {}],
   ]) {
     const client = new Client({ name: 'discovery-check', version: '1' });
     const transport = new StdioClientTransport({
       command: process.execPath,
-      args: [fileURLToPath(new URL('../dist/index.js', import.meta.url)), ...args],
-      cwd: dir,
-      env: { ...env, IMAP_MCP_CONFIG_DIR: dir, IMAP_DOWNLOAD_DIR: dir },
+      args: [entry, ...(bundle ? [] : args)],
+      cwd: bundle ? process.cwd() : dir,
+      env: {
+        ...env, IMAP_MCP_CONFIG_DIR: dir, IMAP_DOWNLOAD_DIR: dir,
+        ...(bundle && (args.length || profile === 'full') ? { MAIL_AGENT_ACCESS: profile } : {}),
+      },
     });
     try {
       await client.connect(transport);
@@ -37,6 +42,7 @@ try {
         assert.deepEqual(counts.structuredContent.inboxes, [
           { provider: 'qq', error: 'not_configured' }, { provider: 'gmail', error: 'not_configured' },
         ]);
+        assert.equal(counts.isError, true);
         const denied = await client.callTool({ name: 'imap_list_accounts', arguments: {} });
         assert.equal(denied.isError, true);
         console.log(profile, info.title, names.length, 'tool, isolated profile OK');

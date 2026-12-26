@@ -87,7 +87,8 @@ describe('OAuth proxy transport lifecycle', () => {
     const close = installTransport(abortingFetch());
     await expect(runGmailOAuthLoopback({
       clientId: 'client-id',
-      timeoutMs: 10,
+      // This shared timeout must allow a real loopback round trip before the stalled token request.
+      timeoutMs: 1_000,
       openBrowser: completeAuthorization,
     })).rejects.toThrow(/token exchange timed out/i);
     expect(close).toHaveBeenCalledTimes(1);
