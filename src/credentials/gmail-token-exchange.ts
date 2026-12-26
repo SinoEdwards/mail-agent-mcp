@@ -1,3 +1,4 @@
+import { verifyScope } from './gmail-access.js';
 import type { ImapAccount } from '../types/index.js';
 import type { CredentialReader } from './credential-backend.js';
 import { gmailClientSecretTargetsForAccount } from './credential-backend.js';
@@ -40,6 +41,7 @@ export type TokenFetch = (
     headers: Record<string, string>;
     body: URLSearchParams;
     signal: AbortSignal;
+    redirect: 'error';
   },
 ) => Promise<TokenResponse>;
 
@@ -114,6 +116,7 @@ export function createGmailAccessTokenExchange(
           method: 'POST',
           headers: { 'content-type': 'application/x-www-form-urlencoded' },
           body,
+          redirect: 'error',
           signal: controller.signal,
         });
       } catch (error) {
@@ -154,6 +157,7 @@ export function createGmailAccessTokenExchange(
         throw new Error('Gmail token exchange returned no access token');
       }
 
+      if (auth.access !== undefined && 'scope' in payload) verifyScope(auth.access, payload.scope);
       return payload.access_token;
     } finally {
       clearTimeout(timer);

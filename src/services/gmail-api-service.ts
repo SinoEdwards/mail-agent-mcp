@@ -1,3 +1,4 @@
+import { requireGmailAccess, type GmailAccess } from '../credentials/gmail-access.js';
 import type { ImapAccount } from '../types/index.js';
 import { AccountAuthResolver } from '../credentials/account-auth.js';
 import { GmailAuthorizationError } from '../credentials/gmail-token-exchange.js';
@@ -202,13 +203,14 @@ export class GmailApiService {
     private readonly options: GmailApiServiceOptions = {},
   ) {}
 
-  private async request(account: Omit<ImapAccount, 'id'>, path: string, postBody?: string): Promise<unknown> {
+  private async request(account: Omit<ImapAccount, 'id'>, needed: GmailAccess, path: string, postBody?: string): Promise<unknown> {
     if (account.auth?.kind !== 'oauth2' || account.auth.provider !== 'gmail') {
       throw new Error('Gmail API requires a Gmail OAuth account');
     }
+    if (account.auth.access !== undefined) requireGmailAccess(account.auth.access, needed);
     let token: string;
     try {
-      const auth = await this.authResolver.resolve(account, 'imap');
+      const auth = await this.authResolver.resolve(account, 'https');
       if (auth.kind !== 'oauth2' || !auth.accessToken) throw new Error('OAuth required');
       token = auth.accessToken;
     } catch (error) {
@@ -249,7 +251,7 @@ export class GmailApiService {
   }
 
   async verifyAccount(account: Omit<ImapAccount, 'id'>): Promise<void> {
-    const data = await this.request(account, 'profile?fields=emailAddress');
+    const data = await this.request(account, 'counts', 'profile?fields=emailAddress');
     if (!record(data) || !requiredString(data.emailAddress)) {
       throw new Error('Gmail API returned an invalid account profile');
     }
@@ -267,7 +269,7 @@ export class GmailApiService {
       throw new Error('Invalid Gmail thread ID');
     }
     const body = JSON.stringify({ raw: raw.toString('base64url'), threadId });
-    const data = await this.request(account, 'messages/send?fields=id,threadId', body);
+    const data = await this.request(account, 'full', 'messages/send?fields=id,threadId', body);
     if (!record(data) || !requiredString(data.id) || !MESSAGE_ID.test(data.id)
       || !requiredString(data.threadId) || !MESSAGE_ID.test(data.threadId)) {
       throw new Error('Gmail API returned an invalid send response');
@@ -276,7 +278,7 @@ export class GmailApiService {
   }
 
   async inboxUnreadCount(account: ImapAccount): Promise<number> {
-    const data = await this.request(account, 'labels/INBOX?fields=messagesUnread');
+    const data = await this.request(account, 'counts', 'labels/INBOX?fields=messagesUnread');
     if (!record(data) || typeof data.messagesUnread !== 'number'
       || !Number.isSafeInteger(data.messagesUnread) || data.messagesUnread < 0) {
       throw new Error('Gmail API returned an invalid unread count');
@@ -285,7 +287,7 @@ export class GmailApiService {
   }
 
   async listLabels(account: ImapAccount): Promise<GmailApiLabel[]> {
-    const data = await this.request(account, 'labels');
+    const data = await this.request(account, 'digest', 'labels');
     if (!record(data) || !Array.isArray(data.labels)) throw new Error('Gmail API returned invalid labels');
     return data.labels.map((item): GmailApiLabel => {
       if (!record(item) || !requiredString(item.id) || !requiredString(item.name)
@@ -311,7 +313,7 @@ export class GmailApiService {
     if (options.query) params.set('q', options.query);
     if (options.labelId) params.set('labelIds', options.labelId);
     if (options.pageToken) params.set('pageToken', options.pageToken);
-    const data = await this.request(account, 'messages?' + params.toString());
+    const data = await this.request(account, options.query ? 'read-only' : 'digest', 'messages?' + params.toString());
     if (!record(data) || (data.messages !== undefined && !Array.isArray(data.messages))
       || (data.nextPageToken !== undefined && typeof data.nextPageToken !== 'string')) {
       throw new Error('Gmail API returned invalid message list');
@@ -341,7 +343,7 @@ export class GmailApiService {
         params.append('metadataHeaders', header);
       }
     }
-    const data = await this.request(account, 'messages/' + encodeURIComponent(messageId) + '?' + params);
+    const data = await this.request(account, options.includeBody ? 'read-only' : 'digest', 'messages/' + encodeURIComponent(messageId) + '?' + params);
     if (!record(data) || !requiredString(data.id) || !requiredString(data.threadId)
       || data.id !== messageId || !record(data.payload)
       || (data.labelIds !== undefined && (!Array.isArray(data.labelIds)
@@ -377,7 +379,7 @@ export class GmailApiService {
 
   private async fullPayload(account: ImapAccount, messageId: string): Promise<JsonRecord> {
     if (!MESSAGE_ID.test(messageId)) throw new Error('Invalid Gmail message ID');
-    const data = await this.request(account, 'messages/' + encodeURIComponent(messageId) + '?format=full');
+    const data = await this.request(account, 'read-only', 'messages/' + encodeURIComponent(messageId) + '?format=full');
     if (!record(data) || data.id !== messageId || !record(data.payload)) {
       throw new Error('Gmail API returned invalid message');
     }
@@ -409,7 +411,7 @@ export class GmailApiService {
       if (body.attachmentId.length > 2048 || /[\u0000-\u001f\u007f]/u.test(body.attachmentId)) {
         throw new Error('Gmail API returned invalid attachment ID');
       }
-      const data = await this.request(account, 'messages/' + encodeURIComponent(messageId)
+      const data = await this.request(account, 'read-only', 'messages/' + encodeURIComponent(messageId)
         + '/attachments/' + encodeURIComponent(body.attachmentId));
       if (!record(data)) throw new Error('Gmail API returned invalid attachment');
       body = data;

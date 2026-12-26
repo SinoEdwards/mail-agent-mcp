@@ -33,8 +33,10 @@ try {
   for (const [name, source] of Object.entries({
     'manifest.json': 'mcpb/manifest.json', 'README.md': 'mcpb/README.md',
     LICENSE: 'LICENSE', 'SECURITY.md': 'SECURITY.md', 'server/start.mjs': 'mcpb/start.mjs',
+    'Setup.cmd': 'mcpb/Setup.cmd', 'server/Setup.ps1': 'mcpb/Setup.ps1', 'server/Setup.xaml': 'mcpb/Setup.xaml',
     'server/index.js': 'dist/index.js', 'server/enroll.js': 'dist/enroll.js',
   })) files[name] = Buffer.from(readFileSync(source, 'utf8').replaceAll('\r\n', '\n'));
+  files['Setup.cmd'] = Buffer.from(files['Setup.cmd'].toString().replaceAll('\n', '\r\n'));
   files['server/package.json'] = Buffer.from('{"type":"module"}\n');
   const data = zipSync(Object.fromEntries(Object.keys(files).sort().map(k => [k, files[k]])),
     { level: 6, mtime: new Date(2000, 0, 1) });

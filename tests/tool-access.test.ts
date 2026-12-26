@@ -160,7 +160,8 @@ describe('registerTools gating', () => {
 
   it('keeps legacy direct-send tools hidden while exposing safe-send and save-draft when unrestricted', () => {
     const names = registeredToolsFor({});
-    expect(names).toHaveLength(50);
+    expect(names).toHaveLength(51);
+    expect(names).toContain('mail_doctor');
     expect(names).toContain('imap_delete_email');
     expect(names).not.toContain('imap_send_email');
     expect(names).not.toContain('imap_reply_to_email');
@@ -193,7 +194,8 @@ describe('registerTools gating', () => {
 
   it('registers only the read-only subset in read-only mode', () => {
     const names = registeredToolsFor({ IMAP_MCP_READ_ONLY: 'true' });
-    expect(names).toHaveLength(23);
+    expect(names).toHaveLength(24);
+    expect(names).toContain('mail_doctor');
     expect(new Set(names)).toEqual(new Set(READ_ONLY_TOOLS));
     for (const tool of DESTRUCTIVE_TOOLS) {
       expect(names).not.toContain(tool);

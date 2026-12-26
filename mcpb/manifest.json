@@ -2,8 +2,8 @@
   "manifest_version": "0.3",
   "name": "mail-agent-mcp",
   "display_name": "QQ Mail + Gmail | Mail Agent MCP",
-  "version": "0.2.1",
-  "description": "Check QQ Mail and Gmail in one call. Windows x64. Counts only by default. Gmail over HTTPS.",
+  "version": "0.3.0",
+  "description": "QQ Mail + Gmail on Windows x64. Multi-account unread counts, scoped Gmail HTTPS and local setup.",
   "author": {
     "name": "SinoEdwards",
     "url": "https://github.com/SinoEdwards"

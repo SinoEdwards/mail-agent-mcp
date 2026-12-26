@@ -10,6 +10,7 @@ export interface QqEnrollmentInput {
 }
 
 export interface GmailEnrollmentInput {
+  access?: import('./gmail-access.js').GmailAccess;
   email: string;
   name: string;
   clientId: string;
@@ -19,7 +20,7 @@ export interface GmailEnrollmentInput {
 
 type EnrollmentAccountManager = Pick<AccountManager, 'addAccount'>;
 type PendingAccount = Omit<ImapAccount, 'id'>;
-type GmailEnrollmentVerifier = (account: PendingAccount, credentials: CredentialReader) => Promise<void>;
+type EnrollmentVerifier = (account: PendingAccount, credentials: CredentialReader) => Promise<void>;
 
 interface CredentialSnapshot {
   exists: boolean;
@@ -32,13 +33,13 @@ export class AccountEnrollmentService {
     private readonly accounts: EnrollmentAccountManager,
   ) {}
 
-  async enrollQq(input: QqEnrollmentInput): Promise<ImapAccount> {
+  async enrollQq(input: QqEnrollmentInput, verify?: EnrollmentVerifier): Promise<ImapAccount> {
     const email = required(input.email, 'QQ email').toLowerCase();
     const name = required(input.name, 'Account name');
     const authorizationCode = required(input.authorizationCode, 'QQ authorization code');
     const target = credentialTarget('qq', email);
 
-    return this.persist([{ target, secret: authorizationCode }], {
+    const account: PendingAccount = {
       name,
       email,
       host: 'imap.qq.com',
@@ -58,10 +59,11 @@ export class AccountEnrollmentService {
         provider: 'qq',
         credentialTarget: target,
       },
-    });
+    };
+    return this.verifyAndPersist([{ target, secret: authorizationCode }], account, verify);
   }
 
-  async enrollGmail(input: GmailEnrollmentInput, verify?: GmailEnrollmentVerifier): Promise<ImapAccount> {
+  async enrollGmail(input: GmailEnrollmentInput, verify?: EnrollmentVerifier): Promise<ImapAccount> {
     const email = required(input.email, 'Gmail email').toLowerCase();
     const name = required(input.name, 'Account name');
     const clientId = required(input.clientId, 'Gmail OAuth clientId');
@@ -94,9 +96,16 @@ export class AccountEnrollmentService {
         provider: 'gmail',
         credentialTarget: target,
         clientId,
+        ...(input.access ? { access: input.access } : {}),
         clientSecretTarget,
       },
     };
+    return this.verifyAndPersist(staged, account, verify);
+  }
+
+  private async verifyAndPersist(
+    staged: Array<{ target: string; secret: string }>, account: PendingAccount, verify?: EnrollmentVerifier,
+  ): Promise<ImapAccount> {
     if (verify) {
       await verify(account, {
         read(requestedTarget) {

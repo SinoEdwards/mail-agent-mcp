@@ -32,6 +32,8 @@ export type AccountAuth =
       provider: 'gmail';
       credentialTarget: string;
       clientId?: string;
+      /** Absent only for legacy IMAP/SMTP grants. */
+      access?: import('../credentials/gmail-access.js').GmailAccess;
       /** Non-secret reference; the client secret itself stays in Credential Manager. */
       clientSecretTarget?: string;
     };

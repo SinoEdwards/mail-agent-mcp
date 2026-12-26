@@ -160,6 +160,7 @@ export function accountTools(
           accounts: accounts.map(acc => ({
             id: acc.id,
             provider: acc.auth?.provider ?? 'imap',
+            ...(acc.auth?.kind === 'oauth2' && acc.auth.access ? { gmailAccess: acc.auth.access } : {}),
             name: acc.name,
             host: acc.host,
             port: acc.port,

@@ -25,7 +25,7 @@ async function setup(allow?: string, configured = accounts) {
   const getMessage = vi.fn().mockResolvedValue({
     id: '42', labelIds: ['UNREAD'], from: 'g@example.test', subject: 'Gmail', body: 'private body',
   });
-  const getAccount = vi.fn((id: string) => accounts.find(account => account.id === id));
+  const getAccount = vi.fn((id: string) => configured.find(account => account.id === id));
   const getProviderIds = vi.fn((p: string) => configured.filter(a => a.auth.provider === p).map(a => a.id));
   const qqCount = vi.fn().mockResolvedValue(0);
   const gmailCount = vi.fn().mockResolvedValue(4);
@@ -76,6 +76,15 @@ describe('private inbox counts', () => {
       inboxes: [{ provider: 'qq', error: 'unavailable' }],
     });
     expect(qqCount).not.toHaveBeenCalled();
+    await client.close();
+  });
+
+  it('sums distinct accounts only on opt-in and never presents partial sums as totals', async () => {
+    const { client, gmailCount } = await setup('mail_inbox_counts', [accounts[1], { ...accounts[1], id: 'g2' }]);
+    const all = () => client.callTool({ name: 'mail_inbox_counts', arguments: { provider: 'gmail', allAccounts: true } });
+    expect((await all()).structuredContent).toEqual({ inboxes: [{ provider: 'gmail', unread: 8 }] });
+    gmailCount.mockRejectedValueOnce(new Error('private'));
+    expect((await all()).structuredContent).toEqual({ inboxes: [{ provider: 'gmail', error: 'incomplete' }] });
     await client.close();
   });
 

@@ -763,6 +763,8 @@ describe('AccountManager', () => {
           credentialTarget: credentialTarget('gmail', 'person@qq.com'),
         },
       })).rejects.toThrow(/credential target.*mismatch/i);
+      await expect(manager.updateAccount(account.id, { host: 'other.example.test' })).rejects.toThrow(/local Setup/);
+      await expect(manager.updateAccount(account.id, { tls: false })).rejects.toThrow(/local Setup/);
       expect(fs.writeFile).not.toHaveBeenCalled();
     });
 

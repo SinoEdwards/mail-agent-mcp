@@ -8,7 +8,7 @@ import type { ImapService } from '../services/imap-service.js';
 const provider = z.enum(['qq', 'gmail']);
 const result = z.union([
   z.object({ provider, unread: z.number().int().nonnegative() }),
-  z.object({ provider, error: z.enum(['not_configured', 'multiple_accounts', 'unavailable', 'invalid_client', 'invalid_grant']) }),
+  z.object({ provider, error: z.enum(['not_configured', 'multiple_accounts', 'incomplete', 'unavailable', 'invalid_client', 'invalid_grant']) }),
 ]);
 
 export function inboxCountsTool(
@@ -17,16 +17,28 @@ export function inboxCountsTool(
   imap: ImapService,
   gmail: GmailApiService,
 ): void {
-  async function count(p: z.infer<typeof provider>): Promise<z.infer<typeof result>> {
+  async function count(p: z.infer<typeof provider>, all?: boolean): Promise<z.infer<typeof result>> {
     try {
       const ids = accounts.getProviderIds(p);
       if (!ids.length) return { provider: p, error: 'not_configured' };
-      if (ids.length > 1) return { provider: p, error: 'multiple_accounts' };
-      const account = accounts.getAccount(ids[0]);
-      if (account?.auth?.provider !== p) return { provider: p, error: 'unavailable' };
-      const unread = p === 'gmail'
-        ? await gmail.inboxUnreadCount(account)
-        : await imap.inboxUnreadCount(account.id);
+      if (ids.length > 1 && !all) return { provider: p, error: 'multiple_accounts' };
+      if (ids.length > 10 || new Set(ids).size !== ids.length) return { provider: p, error: 'incomplete' };
+      let unread = 0;
+      const seen = new Set<string>();
+      for (const id of ids) {
+        const account = accounts.getAccount(id);
+        if (account?.auth?.provider !== p) return { provider: p, error: 'unavailable' };
+        const target = account.auth.credentialTarget;
+        if (target && seen.has(target)) return { provider: p, error: 'incomplete' };
+        seen.add(target);
+        try {
+          unread += p === 'gmail' ? await gmail.inboxUnreadCount(account) : await imap.inboxUnreadCount(account.id);
+          if (!Number.isSafeInteger(unread)) return { provider: p, error: 'incomplete' };
+        } catch (error) {
+          if (ids.length > 1) return { provider: p, error: 'incomplete' };
+          throw error;
+        }
+      }
       return { provider: p, unread };
     } catch (error) {
       return { provider: p, error: error instanceof GmailAuthorizationError ? error.code : 'unavailable' };
@@ -35,14 +47,17 @@ export function inboxCountsTool(
 
   server.registerTool('mail_inbox_counts', {
     title: 'QQ Mail + Gmail unread counts',
-    description: 'Count unread INBOX messages without reading subjects, senders, bodies or attachments. Choose qq, gmail or both. Requires one enrolled account per selected provider. Report errors separately, never as zero.',
+    description: 'Count unread INBOX messages without reading subjects, senders, bodies or attachments. Choose qq, gmail or both. By default requires one enrolled account per selected provider. Set allAccounts only for an explicit combined total. Report errors separately, never as zero.',
     annotations: { readOnlyHint: true, openWorldHint: true },
-    inputSchema: { provider: z.enum(['qq', 'gmail', 'both']) },
+    inputSchema: {
+      provider: z.enum(['qq', 'gmail', 'both']),
+      allAccounts: z.boolean().optional().describe('Sum all accounts of each selected provider, up to ten. No partial totals.'),
+    },
     outputSchema: { inboxes: z.array(result) },
-  }, async ({ provider }) => {
+  }, async ({ provider, allAccounts }) => {
     const inboxes = provider === 'both'
-      ? await Promise.all([count('qq'), count('gmail')])
-      : [await count(provider)];
+      ? await Promise.all([count('qq', allAccounts), count('gmail', allAccounts)])
+      : [await count(provider, allAccounts)];
     const structuredContent = { inboxes };
     return {
       isError: inboxes.every(i => 'error' in i),

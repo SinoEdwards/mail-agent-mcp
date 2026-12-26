@@ -1,10 +1,11 @@
-﻿import { createHash, randomBytes } from 'node:crypto';
+﻿import { gmailScope, verifyScope, type GmailAccess } from './gmail-access.js';
+import { createHash, randomBytes } from 'node:crypto';
 import { createServer, type Server, type ServerResponse } from 'node:http';
 import { createProxyAwareFetch } from './proxy-fetch.js';
 import { classifyNetworkError } from './network-error.js';
 
 export const GMAIL_OAUTH_SUCCESS_TEXT =
-  'Authorization complete. You can close this window.';
+  'Authorization received. Return to Mail Agent to verify the account.';
 export const GMAIL_OAUTH_FAILURE_TEXT =
   'Authorization failed. You can close this window and return to the terminal.';
 
@@ -26,6 +27,7 @@ export interface GmailOAuthLoopbackOptions {
   clientId: string;
   clientSecret?: string;
   loginHint?: string;
+  access?: GmailAccess;
   openBrowser: (authorizationUrl: string) => void | Promise<void>;
   fetch?: typeof globalThis.fetch;
   timeoutMs?: number;
@@ -231,7 +233,7 @@ export async function runGmailOAuthLoopback(
     authorizationUrl.searchParams.set('client_id', clientId);
     authorizationUrl.searchParams.set('redirect_uri', redirectUri);
     authorizationUrl.searchParams.set('response_type', 'code');
-    authorizationUrl.searchParams.set('scope', GMAIL_SCOPE);
+    authorizationUrl.searchParams.set('scope', options.access === undefined ? GMAIL_SCOPE : gmailScope(options.access));
     authorizationUrl.searchParams.set('access_type', 'offline');
     authorizationUrl.searchParams.set('prompt', 'consent');
     authorizationUrl.searchParams.set('state', state);
@@ -318,6 +320,7 @@ export async function runGmailOAuthLoopback(
     if (!refreshToken) {
       throw new Error('Gmail OAuth token exchange returned no refresh token');
     }
+    if (options.access !== undefined) verifyScope(options.access, (payload as { scope?: unknown }).scope);
     return { refreshToken, redirectUri };
   } finally {
     if (callbackTimer) clearTimeout(callbackTimer);

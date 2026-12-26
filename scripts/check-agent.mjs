@@ -49,6 +49,12 @@ try {
         continue;
       }
       if (profile === 'digest') assert.deepEqual([...names].sort(), minimal);
+      if (profile === 'read-only' || profile === 'full') {
+        assert.ok(names.includes('mail_doctor'));
+        const diagnosis = await client.callTool({ name: 'mail_doctor', arguments: { accountId: 'synthetic-missing' } });
+        assert.equal(diagnosis.isError, true);
+        assert.deepEqual(diagnosis.structuredContent, { status: 'not_configured', next: 'open_setup' });
+      }
       assert.equal(names.includes('imap_confirm_send'), profile === 'full');
       for (const tool of tools) {
         assert.doesNotMatch(JSON.stringify(tool), /\bimap_(send_email|reply_to_email|forward_email)\b/, tool.name);

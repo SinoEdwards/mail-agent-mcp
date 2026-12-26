@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-27
+
+- Added local English and Chinese Windows setup, account verification and repair, and export of credential-free MCP launch settings.
+- Added scoped Gmail HTTPS enrollment with a per-account access limit, defaulting to counts. Existing accounts retain their grants. Use `gmail --legacy-imap` for explicit legacy enrollment.
+- Added `mail_doctor` in read-only and full profiles. Unread counts can aggregate up to ten accounts per provider on explicit request without reporting partial totals.
+- Verify QQ sign-in before saving new credentials. Protect connection settings on enrolled accounts from tool updates.
+
 ## [0.2.1] - 2026-12-27
 
 - Added a Windows x64 MCPB with production dependencies, local enrollment and Gmail HTTPS by default.
