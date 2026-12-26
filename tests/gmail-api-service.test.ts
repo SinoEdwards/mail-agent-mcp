@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { GmailAuthorizationError } from '../src/credentials/gmail-token-exchange.js';
 import type { ImapAccount } from '../src/types/index.js';
 import { GmailApiService } from '../src/services/gmail-api-service.js';
 
@@ -26,6 +27,26 @@ function setup(reply: (url: URL, init?: RequestInit) => Response, method = 'GET'
 }
 
 describe('GmailApiService', () => {
+  it.each(['invalid_client', 'invalid_grant'] as const)('reports only the recognized OAuth code %s', async code => {
+    const { service, authResolver } = setup(() => Response.json({}));
+    authResolver.resolve.mockRejectedValue(new GmailAuthorizationError(code, 401));
+    await expect(service.inboxUnreadCount(gmail)).rejects.toMatchObject({ code });
+    authResolver.resolve.mockRejectedValue(new Error('private provider error'));
+    await expect(service.inboxUnreadCount(gmail)).rejects.toThrow(/^Gmail API OAuth authentication unavailable$/);
+  });
+
+  it('requests only the unread message count and refuses missing data', async () => {
+    const { service } = setup(url => {
+      expect(url.pathname).toBe('/gmail/v1/users/me/labels/INBOX');
+      expect(url.searchParams.get('fields')).toBe('messagesUnread');
+      return Response.json({ messagesUnread: 0 });
+    });
+    await expect(service.inboxUnreadCount(gmail)).resolves.toBe(0);
+    for (const data of [{}, { messagesUnread: -1 }, { messagesUnread: '0' }]) {
+      await expect(setup(() => Response.json(data)).service.inboxUnreadCount(gmail)).rejects.toThrow(/count/);
+    }
+  });
+
   it('verifies the OAuth mailbox without reading any messages', async () => {
     const { service } = setup(url => {
       expect(url.pathname).toBe('/gmail/v1/users/me/profile');

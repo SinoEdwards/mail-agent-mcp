@@ -41,6 +41,13 @@ describe('public release surface', () => {
     };
     expect(pkg.description).toMatch(/Gmail/);
     expect(pkg.description).toMatch(/QQ Mail/);
+    expect(pkg.keywords).toEqual(expect.arrayContaining(['qqmail', 'qq邮箱', 'gmail-api']));
+    const manifest = JSON.parse(read('server.json'));
+    expect(manifest.description.length).toBeLessThanOrEqual(100);
+    expect(manifest.title).toMatch(/QQ Mail.*Gmail/);
+    expect(manifest.packages[0].version).toBe(manifest.version);
+    expect(read('README.md')).toContain('imap_list_accounts,mail_inbox_digest');
+    expect(read('docs/agent-integration.md')).toContain('mail_inbox_digest');
     expect(pkg.keywords).toEqual(expect.arrayContaining([
       'gmail-mcp',
       'qq-mail-mcp',
@@ -111,6 +118,7 @@ describe('public release surface', () => {
       'npm test',
       'npm run build',
       'npm run lint',
+      'npm run check:agent',
       'npm run check:secrets',
       'npm audit --omit=dev --audit-level=high',
       'npm audit --audit-level=high',

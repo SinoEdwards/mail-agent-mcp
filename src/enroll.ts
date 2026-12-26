@@ -5,7 +5,7 @@ import open from 'open';
 import { AccountAuthResolver } from './credentials/account-auth.js';
 import { AccountEnrollmentService } from './credentials/account-enrollment.js';
 import type { CredentialBackend, CredentialReader } from './credentials/credential-backend.js';
-import { credentialTargetsForAccount, gmailClientSecretTargetsForAccount } from './credentials/credential-backend.js';
+import { credentialTargetsForAccount, gmailClientSecretTarget, gmailClientSecretTargetsForAccount } from './credentials/credential-backend.js';
 import { CredentialRollbackError, rotateCredential, type CredentialRotationOptions } from './credentials/credential-rotation.js';
 import { runGmailOAuthLoopback } from './credentials/gmail-oauth-loopback.js';
 import { createGmailAccessTokenExchange } from './credentials/gmail-token-exchange.js';
@@ -29,6 +29,7 @@ export interface EnrollmentCliDependencies {
   getAccounts?: () => ImapAccount[];
   credentials?: CredentialBackend;
   prompt?: EnrollmentPrompt;
+  saveGmailAuth?: AccountManager['saveGmailAuth'];
   rotateCredential?: (options: CredentialRotationOptions) => Promise<void>;
   runGmailOAuth?: typeof runGmailOAuthLoopback;
   openBrowser?: (url: string) => void | Promise<void>;
@@ -95,6 +96,7 @@ export async function runEnrollmentCli(
       + '  gmail      Enroll a Gmail account using installed-app OAuth\n'
       + '  qq-repair  Replace and verify a selected credential-backed QQ account\n'
       + '  gmail-repair  Reauthorize and verify a selected Gmail account\n'
+      + '  gmail-repair [account-id-or-name] --replace-client  Verify a new Desktop client via HTTPS and update the same account\n'
       + '\nSet IMAP_MCP_GMAIL_TRANSPORT=https to verify Gmail using HTTPS.\n',
     );
     return;
@@ -110,6 +112,11 @@ export async function runEnrollmentCli(
     && !(dependencies.stdinIsTTY ?? process.stdin.isTTY)
   ) {
     throw new Error('QQ credential repair requires an interactive terminal for secret input');
+  }
+
+  const replaceClient = command === 'gmail-repair' && argv.at(-1) === '--replace-client';
+  if (replaceClient && !dependencies.prompt && !(dependencies.stdinIsTTY ?? process.stdin.isTTY)) {
+    throw new Error('Gmail client replacement requires an interactive terminal');
   }
 
   let output: MutedPromptOutput | undefined;
@@ -212,7 +219,8 @@ export async function runEnrollmentCli(
 
     if (argv[0]?.trim().toLowerCase() === 'gmail-repair') {
       const gmailHttps = gmailHttpsEnabled();
-      if (argv.length > 2) {
+      const selectors = argv.slice(1, replaceClient ? -1 : undefined);
+      if (selectors.length > 1 || selectors.some(s => s.startsWith('--'))) {
         throw new Error('Gmail repair accepts at most one account selector');
       }
       const accounts = dependencies.getAccounts
@@ -221,7 +229,7 @@ export async function runEnrollmentCli(
       const eligible = accounts.filter((account) =>
         account.auth?.kind === 'oauth2' && account.auth.provider === 'gmail',
       );
-      const selector = argv[1]?.trim();
+      const selector = selectors[0]?.trim();
       const selected = selector
         ? eligible.filter((candidate) =>
           candidate.id === selector || candidate.name === selector || candidate.user === selector)
@@ -235,7 +243,12 @@ export async function runEnrollmentCli(
       }
       const account = selected[0]!;
       const auth = account.auth!;
-      const clientId = auth.kind === 'oauth2' ? auth.clientId?.trim() : undefined;
+      if (replaceClient && eligible.some(a => a !== account && a.user.toLowerCase() === account.user.toLowerCase())) {
+        throw new Error('Gmail client replacement refused for shared credential targets');
+      }
+      const clientId = replaceClient
+        ? await ask('Gmail OAuth desktop client ID', { secret: true })
+        : auth.kind === 'oauth2' ? auth.clientId?.trim() : undefined;
       if (
         auth.kind !== 'oauth2'
         || !clientId
@@ -253,9 +266,9 @@ export async function runEnrollmentCli(
       activeGmailRepairs.add(selectedTarget);
       try {
         const credentials = dependencies.credentials ?? new WindowsCredentialBackend();
-        const clientSecret = auth.clientSecretTarget
-          ? readStoredSecret(credentials, auth.clientSecretTarget)
-          : undefined;
+        const clientSecret = replaceClient
+          ? await ask('Gmail OAuth client secret', { secret: true })
+          : auth.clientSecretTarget ? readStoredSecret(credentials, auth.clientSecretTarget) : undefined;
         writeOutput('Opening Gmail authorization in your browser...\n');
         const oauth = dependencies.runGmailOAuth ?? runGmailOAuthLoopback;
         const { refreshToken } = await oauth({
@@ -265,6 +278,30 @@ export async function runEnrollmentCli(
           openBrowser: dependencies.openBrowser
             ?? (async (url) => { await open(url); }),
         });
+        if (replaceClient) {
+          if (!clientSecret) throw new Error('Missing Gmail client secret');
+          const secretTarget = auth.clientSecretTarget ?? gmailClientSecretTarget(account.user);
+          const updated = { ...auth, clientId, clientSecretTarget: secretTarget };
+          // Verify against the selected mailbox before changing either credential.
+          await verifyHttps({ ...account, auth: updated }, {
+            read(target) {
+              let value = target === selectedTarget ? refreshToken : target === secretTarget ? clientSecret : undefined;
+              if (!value) return undefined;
+              return { read: () => value, dispose: () => { value = undefined; } };
+            },
+          });
+          await rotateCredential({
+            credentials, target: selectedTarget, expectedTarget: selectedTarget, replacement: refreshToken,
+            verify: () => rotateCredential({
+              credentials, target: secretTarget, expectedTarget: secretTarget, replacement: clientSecret,
+              verify: () => dependencies.saveGmailAuth
+                ? dependencies.saveGmailAuth(account, updated)
+                : new AccountManager(credentials).saveGmailAuth(account, updated),
+            }),
+          });
+          writeOutput('Gmail OAuth client replaced and verified over HTTPS. Restart the MCP server.\n');
+          return;
+        }
         const verify = async (): Promise<void> => {
           if (gmailHttps) {
             await verifyHttps(account, credentials);

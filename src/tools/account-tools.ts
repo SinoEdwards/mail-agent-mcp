@@ -14,7 +14,7 @@ export function accountTools(
 ): void {
   // Add account tool
   server.registerTool('imap_add_account', {
-    description: 'Add a new IMAP account configuration',
+    description: 'Add a legacy generic IMAP account. For Gmail and QQ Mail use the local enrollment CLI. Never pass their secrets here.',
     inputSchema: {
       name: z.string().describe('Friendly name for the account'),
       host: z.string().describe('IMAP server hostname'),
@@ -146,7 +146,9 @@ export function accountTools(
 
   // List accounts tool
   server.registerTool('imap_list_accounts', {
-    description: 'List all configured IMAP accounts',
+    title: 'Find QQ Mail and Gmail accounts',
+    description: 'Start here to identify local QQ Mail, Gmail and other IMAP accounts. Use the returned id as accountId. Lists configuration only, without contacting a mail provider.',
+    annotations: { readOnlyHint: true, openWorldHint: false },
     inputSchema: {}
   }, async () => {
     const accounts = accountManager.getAllAccounts();
@@ -157,6 +159,7 @@ export function accountTools(
         text: JSON.stringify({
           accounts: accounts.map(acc => ({
             id: acc.id,
+            provider: acc.auth?.provider ?? 'imap',
             name: acc.name,
             host: acc.host,
             port: acc.port,

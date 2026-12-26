@@ -223,6 +223,51 @@ describe('gmail-repair enrollment CLI', () => {
     return { deps, disposed, runGmailOAuth, rotate, authenticateOnly, output };
   }
 
+  it('verifies the new OAuth client against the selected mailbox before updating credentials', async () => {
+    const state = gmailSetup();
+    const { credentials } = state.deps;
+    const mailbox = gmailAccount();
+    const target = gmailClientSecretTarget(mailbox.user);
+    const prompt = vi.fn().mockResolvedValueOnce('replacement-client').mockResolvedValueOnce('replacement-value');
+    const verifyGmailHttps = vi.fn(async (candidate, reader) => {
+      expect(candidate.user).toBe(mailbox.user);
+      expect(reader.read(target).read()).toBe('replacement-value');
+      expect(credentials!.read(target)!.read()).toBe(SYNTHETIC_CLIENT_SECRET_2);
+    });
+    const saveGmailAuth = vi.fn(async () => {});
+    await runEnrollmentCli(['gmail-repair', '--replace-client'], {
+      ...state.deps, prompt, verifyGmailHttps, saveGmailAuth,
+    });
+    expect(prompt).toHaveBeenNthCalledWith(2, 'Gmail OAuth client secret', { secret: true });
+    expect(verifyGmailHttps).toHaveBeenCalledOnce();
+    expect(saveGmailAuth).toHaveBeenCalledWith(mailbox, expect.objectContaining({ clientId: 'replacement-client' }));
+    expect(credentials!.read(target)!.read()).toBe('replacement-value');
+    expect(state.output.join('')).not.toContain('replacement-value');
+  });
+
+  it.each(['verify', 'save'])('preserves both previous credentials after %s failure', async stage => {
+    const state = gmailSetup();
+    const backend = state.deps.credentials!;
+    const user = gmailAccount().user;
+    const fail = async () => { throw new Error('private diagnostic'); };
+    const pass = async () => {};
+    await expect(runEnrollmentCli(['gmail-repair', 'gmail-account', '--replace-client'], {
+      ...state.deps, verifyGmailHttps: stage === 'verify' ? fail : pass,
+      saveGmailAuth: stage === 'save' ? fail : pass,
+    })).rejects.toThrow(/Gmail repair failed/);
+    expect(backend.read(gmailClientSecretTarget(user))!.read()).toBe(SYNTHETIC_CLIENT_SECRET_2);
+    expect(backend.read(credentialTarget('gmail', user))).toBeUndefined();
+  });
+
+  it('refuses piped OAuth client replacements or duplicate accounts sharing credentials', async () => {
+    const state = gmailSetup([gmailAccount(), { ...gmailAccount(), id: 'duplicate' }]);
+    const args = ['gmail-repair', 'gmail-account', '--replace-client'];
+    await expect(runEnrollmentCli(args, { ...state.deps, prompt: undefined, stdinIsTTY: false }))
+      .rejects.toThrow(/interactive/);
+    await expect(runEnrollmentCli(args, state.deps)).rejects.toThrow(/shared/);
+    expect(state.runGmailOAuth).not.toHaveBeenCalled();
+  });
+
   it('reauthorizes Gmail with the bound client secret and verifies the replacement', async () => {
     const state = gmailSetup();
     await runEnrollmentCli(['gmail-repair'], state.deps);

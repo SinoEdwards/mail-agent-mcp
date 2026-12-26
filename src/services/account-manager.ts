@@ -326,6 +326,41 @@ export class AccountManager {
       .digest('hex');
   }
 
+  /** Replace only the selected OAuth metadata, preserving settings changed during consent. */
+  async saveGmailAuth(previous: ImapAccount, auth: Extract<ImapAccount['auth'], { provider: 'gmail' }>): Promise<void> {
+    const stored: ImapAccount[] = JSON.parse(await fs.readFile(this.configPath, 'utf8'));
+    const matches = stored.filter(a => a.id === previous.id);
+    const current = matches[0];
+    if (matches.length !== 1 || current.user !== previous.user || current.auth?.provider !== 'gmail'
+      || JSON.stringify(current.auth) !== JSON.stringify(previous.auth)
+      || stored.some(a => a.id !== current.id && a.auth?.provider === 'gmail'
+        && a.user.toLowerCase() === current.user.toLowerCase())) {
+      throw new Error('Gmail enrollment changed during authorization');
+    }
+    assertCredentialTarget({ ...current, auth });
+    current.auth = auth;
+    const tempPath = this.configPath + '.' + crypto.randomUUID() + '.tmp';
+    const file = await fs.open(tempPath, 'wx', 0o600);
+    try {
+      try {
+        await file.writeFile(JSON.stringify(stored, null, 2));
+      } finally {
+        await file.close();
+      }
+      await fs.rename(tempPath, this.configPath);
+    } catch (error) {
+      await fs.unlink(tempPath).catch(() => undefined);
+      throw error;
+    }
+    this.accounts.set(current.id, current);
+  }
+
+  /** Match enrolled providers without decrypting unrelated account passwords. */
+  getProviderIds(provider: 'qq' | 'gmail'): string[] {
+    this.loadAccountsSync();
+    return [...this.accounts.values()].filter(a => a.auth?.provider === provider).map(a => a.id);
+  }
+
   getAllAccounts(): ImapAccount[] {
     return Array.from(this.accounts.values()).map(account => {
       const decrypted: ImapAccount = {
@@ -412,7 +447,7 @@ export class AccountManager {
     } catch (error) {
       // File doesn't exist yet, that's okay
       if ((error as any).code !== 'ENOENT') {
-        console.error('Error loading accounts:', error);
+        console.error('Error loading account configuration');
       }
     }
   }

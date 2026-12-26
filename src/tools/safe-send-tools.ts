@@ -188,7 +188,7 @@ export function safeSendTools(server: McpServer, imapService: ImapService, accou
   }
 
   server.registerTool('imap_preview_send_email', {
-    description: 'Preview and freeze a new email without sending it. Confirm the returned draftId with imap_confirm_send.',
+    description: 'Preview a new QQ Mail or Gmail message without sending. Show the preview and get explicit approval before imap_confirm_send.',
     inputSchema: {
       accountId: z.string().optional().describe('Account ID to send from; optional when accountName is supplied or only one account exists'),
       accountName: z.string().optional().describe('Account name alternative to accountId'),
@@ -211,7 +211,7 @@ export function safeSendTools(server: McpServer, imapService: ImapService, accou
   });
 
   server.registerTool('imap_preview_reply_to_email', {
-    description: 'Preview and freeze a threaded reply without sending it. Confirm the returned draftId with imap_confirm_send.',
+    description: 'Preview a threaded reply by IMAP UID, including QQ Mail. For a Gmail API ID use gmail_api_preview_reply_to_message. Does not send.',
     inputSchema: {
       accountId: z.string().optional().describe('Account ID containing the original email'),
       accountName: z.string().optional().describe('Account name alternative to accountId'),
@@ -244,7 +244,7 @@ export function safeSendTools(server: McpServer, imapService: ImapService, accou
   });
 
   server.registerTool('imap_preview_forward_email', {
-    description: 'Preview and freeze a forward without sending it. Confirm the returned draftId with imap_confirm_send.',
+    description: 'Preview a forward by IMAP UID, including QQ Mail. For a Gmail API ID use gmail_api_preview_forward_message. Does not send.',
     inputSchema: {
       accountId: z.string().optional().describe('Account ID containing the original email'),
       accountName: z.string().optional().describe('Account name alternative to accountId'),
@@ -372,7 +372,7 @@ export function safeSendTools(server: McpServer, imapService: ImapService, accou
   }
 
   server.registerTool('imap_confirm_send', {
-    description: 'Confirm a frozen safe-send draft. The server attempts delivery at most once for each draft.',
+    description: 'Send a frozen preview only after explicit user confirmation. One attempt per draft. Never retry ambiguous delivery.',
     inputSchema: {
       draftId: z.string().describe('Opaque draft identifier returned by a safe-send preview tool'),
       confirmed: z.literal(true).describe('Explicit confirmation; only the literal value true is accepted'),

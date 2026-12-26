@@ -1,7 +1,7 @@
 {
   "name": "mail-agent-mcp",
   "version": "0.1.1",
-  "description": "Local-first email MCP server for Gmail and QQ Mail with OAuth, Windows Credential Manager, IMAP search/read, attachment controls, and preview-confirmed sending.",
+  "description": "QQ Mail (QQMail, QQ邮箱) and Gmail MCP server. Check both inboxes in one call, read Gmail over HTTPS, and preview before confirming delivery.",
   "main": "dist/index.js",
   "bin": {
     "mail-agent-mcp": "dist/index.js",
@@ -14,7 +14,9 @@
     "README.md",
     "SECURITY.md",
     "LICENSE",
-    "docs/agent-integration.md"
+    "docs/agent-integration.md",
+    "server.json",
+    "scripts/check-agent.mjs"
   ],
   "scripts": {
     "build": "node build.mjs",
@@ -29,6 +31,7 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "lint": "tsc --noEmit --skipLibCheck",
+    "check:agent": "node scripts/check-agent.mjs",
     "check:secrets": "node scripts/check-release-secrets.mjs"
   },
   "keywords": [
@@ -36,6 +39,11 @@
     "model-context-protocol",
     "gmail-mcp",
     "qq-mail-mcp",
+    "qqmail",
+    "qqmail-mcp",
+    "qq邮箱",
+    "gmail-api",
+    "multi-account",
     "email-mcp-server",
     "email-agent",
     "gmail",
@@ -76,7 +84,7 @@
     "express": "^5.3.0",
     "imapflow": "^1.4.2",
     "koffi": "3.3.7",
-    "mailparser": "^3.14.3",
+    "mailparser": "^3.15.14",
     "nodemailer": "^10.1.2",
     "open": "^11.0.4",
     "ora": "^9.0.0",
@@ -88,14 +96,13 @@
   },
   "overrides": {
     "qs": "^6.16.0",
-    "hono": "^4.13.7",
+    "hono": "^4.13.28",
     "@hono/node-server": "^2.0.5",
     "fast-uri": "^3.1.8",
     "ip-address": "^10.7.4",
     "brace-expansion": "^5.0.12",
     "postcss": "^8.5.23",
     "string-width": "^7.2.0",
-    "html-to-text": "10.0.1",
     "nanoid": "3.3.18"
   },
   "contributors": [

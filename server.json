@@ -1,20 +1,22 @@
 {
-    "$schema":  "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-    "name":  "io.github.SinoEdwards/mail-agent-mcp",
-    "description":  "Local-first Gmail and QQ Mail MCP server with OAuth, IMAP/SMTP, attachment controls, and preview-confirmed sending",
-    "repository":  {
-                       "url":  "https://github.com/SinoEdwards/mail-agent-mcp",
-                       "source":  "github"
-                   },
-    "version":  "0.1.1",
-    "packages":  [
-                     {
-                         "registryType":  "npm",
-                         "identifier":  "mail-agent-mcp",
-                         "version":  "0.1.1",
-                         "transport":  {
-                                           "type":  "stdio"
-                                       }
-                     }
-                 ]
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.SinoEdwards/mail-agent-mcp",
+  "title": "QQ Mail + Gmail | Mail Agent MCP",
+  "description": "Check QQ Mail and Gmail in one call. Read Gmail over HTTPS. Preview and confirm before sending.",
+  "websiteUrl": "https://github.com/SinoEdwards/mail-agent-mcp#quick-start",
+  "repository": {
+    "url": "https://github.com/SinoEdwards/mail-agent-mcp",
+    "source": "github"
+  },
+  "version": "0.1.1",
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "mail-agent-mcp",
+      "version": "0.1.1",
+      "transport": {
+        "type": "stdio"
+      }
+    }
+  ]
 }

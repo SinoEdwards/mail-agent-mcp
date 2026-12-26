@@ -10,6 +10,8 @@ import { spamTools } from './spam-tools.js';
 import { safeSendTools } from './safe-send-tools.js';
 import { GmailApiService } from '../services/gmail-api-service.js';
 import { gmailApiTools } from './gmail-api-tools.js';
+import { inboxCountsTool } from './inbox-counts.js';
+import { inboxDigestTool } from './inbox-digest.js';
 import { gmailHttpsEnabled } from '../utils/gmail-transport.js';
 
 const BLOCKED_DIRECT_SEND_TOOLS = new Set([
@@ -27,6 +29,8 @@ const BLOCKED_DIRECT_SEND_TOOLS = new Set([
  * is enabled. Keep this list in sync when adding new read-only tools.
  */
 export const READ_ONLY_TOOLS: readonly string[] = [
+  'mail_inbox_counts',
+  'mail_inbox_digest',
   'gmail_api_list_labels',
   'gmail_api_search_messages',
   'gmail_api_get_message',
@@ -57,7 +61,7 @@ export const READ_ONLY_TOOLS: readonly string[] = [
 /** Normalize a configured tool name: lowercase and add the `imap_` prefix if missing. */
 function normalizeToolName(name: string): string {
   const trimmed = name.trim().toLowerCase();
-  return trimmed.startsWith('imap_') || trimmed.startsWith('gmail_api_')
+  return trimmed.startsWith('mail_') || trimmed.startsWith('imap_') || trimmed.startsWith('gmail_api_')
     ? trimmed : `imap_${trimmed}`;
 }
 
@@ -73,8 +77,10 @@ function parseToolList(value: string | undefined): string[] {
 
 /** Interpret a boolean-ish env value (`1`, `true`, `yes`, `on`). */
 function isTruthy(value: string | undefined): boolean {
-  if (!value) return false;
-  return ['1', 'true', 'yes', 'on'].includes(value.trim().toLowerCase());
+  const normalized = value?.trim().toLowerCase();
+  if (!normalized || ['0', 'false', 'no', 'off'].includes(normalized)) return false;
+  if (['1', 'true', 'yes', 'on'].includes(normalized)) return true;
+  throw new Error('Invalid IMAP_MCP_READ_ONLY value. Use true or false.');
 }
 
 /**
@@ -83,23 +89,28 @@ function isTruthy(value: string | undefined): boolean {
  * Returns a `Set` of allowed tool names, or `null` to allow **all** tools
  * (the default when nothing is configured).
  *
- * Precedence:
- *  1. `IMAP_MCP_ENABLED_TOOLS` — explicit comma-separated allowlist. When set,
- *     it is authoritative and `IMAP_MCP_READ_ONLY` is ignored.
- *  2. `IMAP_MCP_READ_ONLY` — when truthy, exposes the {@link READ_ONLY_TOOLS} subset.
- *  3. Otherwise → `null` (all tools registered, original behavior).
+ * Every active restriction must permit the tool. An empty intersection denies all.
  */
 export function resolveEnabledTools(
-  env: NodeJS.ProcessEnv = process.env
+  env: NodeJS.ProcessEnv = process.env,
+  args: readonly string[] = [],
 ): Set<string> | null {
+  const limits: (readonly string[])[] = [];
   const explicit = parseToolList(env.IMAP_MCP_ENABLED_TOOLS);
-  if (explicit.length > 0) {
-    return new Set(explicit);
+  if (explicit.length) limits.push(explicit);
+  if (isTruthy(env.IMAP_MCP_READ_ONLY)) limits.push(READ_ONLY_TOOLS);
+  if (args.length) {
+    const usage = 'Usage: mail-agent-mcp [--counts | --digest | --read-only]';
+    if (args.length !== 1) throw new Error(usage);
+    switch (args[0]) {
+      case '--counts': limits.push(['mail_inbox_counts']); break;
+      case '--digest': limits.push(['imap_list_accounts', 'mail_inbox_digest']); break;
+      case '--read-only': limits.push(READ_ONLY_TOOLS); break;
+      default: throw new Error(usage);
+    }
   }
-  if (isTruthy(env.IMAP_MCP_READ_ONLY)) {
-    return new Set(READ_ONLY_TOOLS);
-  }
-  return null;
+  if (!limits.length) return null;
+  return new Set(limits[0].filter(name => limits.every(list => list.includes(name))));
 }
 
 /**
@@ -146,16 +157,17 @@ export function registerTools(
   smtpService: SmtpService,
   spamService: SpamService,
   gmailApiService: GmailApiService,
+  enabled = resolveEnabledTools(),
 ): void {
-  const enabled = resolveEnabledTools();
   const gmailHttps = gmailHttpsEnabled();
 
-  // When `enabled` is null no restriction is configured, so the registrars get
-  // the raw server and every tool is registered (original behavior). Otherwise
-  // they get a filtering wrapper that drops tools outside the allowlist.
+  // Even full mode goes through the filter to block legacy direct sends.
   const seen = new Set<string>();
   const registered: string[] = [];
   const target = createFilteredServer(server, enabled, seen, registered);
+
+  inboxCountsTool(target, accountManager, imapService, gmailApiService);
+  inboxDigestTool(target, accountManager, imapService, gmailApiService);
 
   // Register account management tools
   accountTools(target, accountManager, imapService, smtpService, gmailHttps ? gmailApiService : undefined);
@@ -182,7 +194,7 @@ export function registerTools(
     const unknown = [...enabled].filter(name => !seen.has(name));
     if (unknown.length > 0) {
       console.error(
-        `[imap-mcp] Warning: ignoring unknown tool name(s) in IMAP_MCP_ENABLED_TOOLS: ${unknown.join(', ')}`
+        `[imap-mcp] Warning: ignoring ${unknown.length} unknown tool name(s) in IMAP_MCP_ENABLED_TOOLS.`
       );
     }
   }
