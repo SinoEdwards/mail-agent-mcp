@@ -65,20 +65,20 @@
   "devDependencies": {
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.3",
-    "@types/mailparser": "^3.9.0",
-    "@types/node": "^26.6.6",
+    "@types/mailparser": "^3.10.0",
+    "@types/node": "^26.6.12",
     "@types/pdf-parse": "^1.1.5",
     "@types/turndown": "^5.0.6",
     "@vitest/coverage-v8": "^4.1.12",
     "esbuild": "^0.28.2",
     "fflate": "0.8.4",
     "semver": "^7.8.6",
-    "tsx": "^4.23.15",
-    "typescript": "^7.0.2",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
     "vitest": "^4.1.12"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "body-parser": "^2.4.0",
     "chalk": "^6.0.1",
     "commander": "^15.1.0",
@@ -86,7 +86,7 @@
     "dotenv": "^17.2.0",
     "express": "^5.3.0",
     "imapflow": "^1.4.2",
-    "koffi": "3.3.7",
+    "koffi": "3.5.1",
     "mailparser": "^3.15.14",
     "nodemailer": "^10.1.2",
     "open": "^11.0.4",
@@ -94,7 +94,7 @@
     "pdf-parse": "^2.4.5",
     "turndown": "^7.2.5",
     "turndown-plugin-gfm": "^1.0.2",
-    "undici": "^7.30.2",
+    "undici": "^7.30.5",
     "zod": "^4.6.7"
   },
   "overrides": {
