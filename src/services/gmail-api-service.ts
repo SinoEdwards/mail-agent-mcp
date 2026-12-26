@@ -1,5 +1,6 @@
 import type { ImapAccount } from '../types/index.js';
 import { AccountAuthResolver } from '../credentials/account-auth.js';
+import { GmailAuthorizationError } from '../credentials/gmail-token-exchange.js';
 import { classifyNetworkError } from '../credentials/network-error.js';
 import { createProxyAwareFetch, type ProxyAwareFetch } from '../credentials/proxy-fetch.js';
 import { htmlToMarkdown, normalizeWhitespace } from './html-to-markdown.js';
@@ -210,7 +211,8 @@ export class GmailApiService {
       const auth = await this.authResolver.resolve(account, 'imap');
       if (auth.kind !== 'oauth2' || !auth.accessToken) throw new Error('OAuth required');
       token = auth.accessToken;
-    } catch {
+    } catch (error) {
+      if (error instanceof GmailAuthorizationError) throw error;
       throw new Error('Gmail API OAuth authentication unavailable');
     }
 
@@ -271,6 +273,15 @@ export class GmailApiService {
       throw new Error('Gmail API returned an invalid send response');
     }
     return { id: data.id, threadId: data.threadId };
+  }
+
+  async inboxUnreadCount(account: ImapAccount): Promise<number> {
+    const data = await this.request(account, 'labels/INBOX?fields=messagesUnread');
+    if (!record(data) || typeof data.messagesUnread !== 'number'
+      || !Number.isSafeInteger(data.messagesUnread) || data.messagesUnread < 0) {
+      throw new Error('Gmail API returned an invalid unread count');
+    }
+    return data.messagesUnread;
   }
 
   async listLabels(account: ImapAccount): Promise<GmailApiLabel[]> {

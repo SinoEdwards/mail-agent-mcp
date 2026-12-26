@@ -100,7 +100,7 @@ describe('Gmail HTTPS mode through MCP', () => {
     const { client, server, request } = await connect(true);
     try {
       const tools = (await client.listTools()).tools.map(tool => tool.name);
-      expect(tools).toHaveLength(21);
+      expect(tools).toHaveLength(23);
       expect(tools).toContain('gmail_api_search_messages');
       expect(tools).not.toContain('imap_confirm_send');
       expect(tools).not.toContain('gmail_api_preview_reply_to_message');

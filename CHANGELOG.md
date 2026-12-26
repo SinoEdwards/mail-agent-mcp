@@ -9,11 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Added `--counts`, `--digest` and `--read-only` startup profiles, unread counts without message reads, and interactive Gmail OAuth client replacement with identity verification and rollback on save failure.
+- Added `mail_inbox_digest` for selected QQ Mail and Gmail inboxes, per-account failure reporting, and typed message references. Added provider labels to `imap_list_accounts`, MCP startup guidance and an isolated `npm run check:agent` smoke test.
+
 - Added opt-in Gmail HTTPS mode for OAuth mailbox verification and preview-confirmed delivery. It returns Gmail message and thread IDs after a successful confirmation and can verify enrollment and reauthorization over HTTPS.
 - Added three explicit Gmail API read-only tools for labels, message search, and metadata or bounded body reads. Gmail API string IDs remain separate from IMAP UIDs; the new path reuses OAuth and proxy handling without changing send or mailbox-mutation behavior.
 - Added Gmail API attachment listing and bounded download into the configured attachment root, plus API-ID reply and forward previews that use the existing frozen-draft confirmation gate. Gmail SMTP now relies on Gmail's own Sent copy by default; an explicit `saveToSent=true` retains IMAP append.
 
 ### Security
+
+- **Behavior change** — `IMAP_MCP_READ_ONLY` now caps explicit allowlists. Remove the read-only setting only when intentional write access is required. Unknown boolean values and unknown profile flags fail closed.
+- Refreshed Mailparser, Hono and Vite dependencies and removed the obsolete html-to-text override.
 
 - Updated the MCP SDK, Mailparser, Nodemailer, Undici, Vitest, and affected transitive dependencies. The dependency audit now reports no known vulnerabilities.
 - Removed unused `nodemon` and its vulnerable development dependency chain.

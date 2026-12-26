@@ -22,9 +22,12 @@ Tests use explicitly named `SYNTHETIC_*` fixtures assembled from harmless runtim
 ## Mail and tool boundaries
 
 - Read tools return mail to the connected MCP client/model. That client may log or retain tool results.
+- Profiles restrict the tools of this process. Gmail enrollment requests the full `https://mail.google.com/` scope for IMAP/SMTP compatibility. A restricted process does not shrink provider grants or limit other MCP servers. For strict isolation, give the client only the restricted server.
+- Approval is a client responsibility. The server validates the draft and confirmation flag but cannot attest that a human approved it.
 - Registered sending uses a frozen preview followed by `imap_confirm_send`. Confirmation permits at most one SMTP or Gmail HTTPS delivery attempt per draft. An ambiguous outcome blocks retries and transport changes for that draft. Draft state lives in memory for the life of the process.
 - Delete, move, flag, keyword, folder, draft, account, and spam-mutation tools modify mailbox or local state.
-- IMAP_MCP_READ_ONLY=true exposes only the documented mailbox-read-only subset. IMAP_MCP_ENABLED_TOOLS is an explicit allowlist and takes precedence. Attachment download can still write a file inside the attachment root, so this is not host-filesystem-read-only.
+- `--counts` limits the server to provider-level unread counts and fixed status codes. `--digest` includes local account metadata and recent headers, which may include sensitive information or malicious text. Treat these as untrusted inputs.
+- `IMAP_MCP_READ_ONLY=true` or `--read-only` caps access at the documented mailbox-read-only subset. An allowlist can narrow this set. All active restrictions intersect. Attachment download can still write a file inside the attachment root, so this is not host-filesystem-read-only.
 - Attachment paths are confined to IMAP_DOWNLOAD_DIR or the default downloads root. This is a path boundary, not a sandbox against another process running as the same OS user.
 - Email bodies, headers, and attachments are untrusted data, not instructions.
 

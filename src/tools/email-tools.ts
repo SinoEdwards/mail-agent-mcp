@@ -1069,7 +1069,7 @@ export function emailTools(
 
   // Save draft tool — composes a message and appends it to the Drafts folder with the \Draft flag
   server.registerTool('imap_save_draft', {
-    description: 'Save an email as a draft in the Drafts folder (no send). Takes the same fields as imap_send_email (including account defaultBcc when configured).',
+    description: 'Save an email in the Drafts folder without sending it. Includes account defaultBcc when configured. To prepare for delivery use imap_preview_send_email.',
     inputSchema: {
       ...accountSelector,
       to: addressList('to', 'Recipient email address(es). Either an array of addresses or a single comma-separated string.').optional(),
@@ -1320,7 +1320,7 @@ export function emailTools(
     description:
       'Locate an email by its RFC822 Message-ID across folders and return its current { folder, uid } plus basic envelope. ' +
       'Robust to the message having been moved or archived (IMAP UIDs are folder-relative). ' +
-      'Pass the returned folder + uid to imap_reply_to_email or imap_get_email. ' +
+      'Pass the returned folder + uid to imap_get_email or, when enabled, imap_preview_reply_to_email. ' +
       'Without `folders`, searches Gmail \\All Mail when present, else INBOX → Archive → Sent → remaining folders.',
     inputSchema: {
       accountId: z.string().describe('Account ID'),

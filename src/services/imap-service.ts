@@ -202,8 +202,8 @@ export class ImapService {
     });
 
     // Set up event handlers for connection management
-    client.on('error', (err) => {
-      console.error(`IMAP error for account ${account.id}:`, err.message);
+    client.on('error', () => {
+      console.error('IMAP connection error');
       const state = this.connections.get(account.id);
       if (state?.client === client) {
         state.isConnected = false;
@@ -359,6 +359,15 @@ export class ImapService {
   async selectFolder(accountId: string, folderName: string): Promise<any> {
     const client = await this.ensureConnected(accountId);
     return await client.mailboxOpen(folderName);
+  }
+
+  async inboxUnreadCount(accountId: string): Promise<number> {
+    const client = await this.ensureConnected(accountId);
+    const { unseen } = await client.status('INBOX', { unseen: true });
+    if (typeof unseen !== 'number' || !Number.isSafeInteger(unseen) || unseen < 0) {
+      throw new Error('IMAP returned an invalid unread count');
+    }
+    return unseen;
   }
 
   async getFolderStatus(accountId: string, folderName: string): Promise<{

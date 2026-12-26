@@ -103,12 +103,23 @@ describe('resolveEnabledTools', () => {
     expect(set).toEqual(new Set(['imap_list_folders', 'imap_folder_status']));
   });
 
-  it('gives IMAP_MCP_ENABLED_TOOLS precedence over IMAP_MCP_READ_ONLY', () => {
-    const set = resolveEnabledTools({
-      IMAP_MCP_ENABLED_TOOLS: 'imap_send_email',
+  it('never widens read-only access when combined with an allowlist', () => {
+    expect(registeredToolsFor({
+      IMAP_MCP_ENABLED_TOOLS: 'mail_inbox_counts,imap_confirm_send,imap_delete_email,imap_add_account',
       IMAP_MCP_READ_ONLY: 'true',
-    });
-    expect(set).toEqual(new Set(['imap_send_email']));
+    })).toEqual(['mail_inbox_counts']);
+    expect(resolveEnabledTools({ IMAP_MCP_ENABLED_TOOLS: 'confirm_send', IMAP_MCP_READ_ONLY: '1' }))
+      .toEqual(new Set());
+    expect(() => resolveEnabledTools({ IMAP_MCP_READ_ONLY: 'ture' })).toThrow(/READ_ONLY/);
+  });
+
+  it('intersects CLI restrictions with environment settings and rejects unknown flags', () => {
+    expect(resolveEnabledTools({}, ['--counts'])).toEqual(new Set(['mail_inbox_counts']));
+    expect(resolveEnabledTools({ IMAP_MCP_ENABLED_TOOLS: 'imap_delete_email' }, ['--counts']))
+      .toEqual(new Set());
+    expect(resolveEnabledTools({}, ['--digest'])).toEqual(new Set(['imap_list_accounts', 'mail_inbox_digest']));
+    expect(() => resolveEnabledTools({}, ['--count'])).toThrow(/Usage/);
+    expect(() => resolveEnabledTools({}, ['--counts', '--digest'])).toThrow(/Usage/);
   });
 
   it('falls back to read-only when the explicit list is blank', () => {
@@ -149,7 +160,7 @@ describe('registerTools gating', () => {
 
   it('keeps legacy direct-send tools hidden while exposing safe-send and save-draft when unrestricted', () => {
     const names = registeredToolsFor({});
-    expect(names).toHaveLength(48);
+    expect(names).toHaveLength(50);
     expect(names).toContain('imap_delete_email');
     expect(names).not.toContain('imap_send_email');
     expect(names).not.toContain('imap_reply_to_email');
@@ -182,7 +193,7 @@ describe('registerTools gating', () => {
 
   it('registers only the read-only subset in read-only mode', () => {
     const names = registeredToolsFor({ IMAP_MCP_READ_ONLY: 'true' });
-    expect(names).toHaveLength(21);
+    expect(names).toHaveLength(23);
     expect(new Set(names)).toEqual(new Set(READ_ONLY_TOOLS));
     for (const tool of DESTRUCTIVE_TOOLS) {
       expect(names).not.toContain(tool);

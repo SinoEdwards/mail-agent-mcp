@@ -111,6 +111,16 @@ describe('ImapService', () => {
     };
   });
 
+  it('uses only STATUS UNSEEN for private inbox counts, never treating missing data as zero', async () => {
+    await imapService.connect(mockAccount);
+    mockInstance.statusMock.mockResolvedValueOnce({ unseen: 0 });
+    await expect(imapService.inboxUnreadCount(mockAccount.id)).resolves.toBe(0);
+    expect(mockInstance.statusMock).toHaveBeenCalledWith('INBOX', { unseen: true });
+    await expect(imapService.inboxUnreadCount(mockAccount.id)).rejects.toThrow(/invalid unread count/);
+    expect(mockInstance.fetchMock).not.toHaveBeenCalled();
+    expect(mockInstance.searchMock).not.toHaveBeenCalled();
+  });
+
   describe('connect', () => {
     it('should connect to IMAP server', async () => {
       await expect(imapService.connect(mockAccount)).resolves.toBeUndefined();

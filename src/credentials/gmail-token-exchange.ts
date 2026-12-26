@@ -21,6 +21,12 @@ function safeOAuthError(payload: unknown): string | undefined {
   return typeof error === 'string' && SAFE_OAUTH_ERRORS.has(error) ? error : undefined;
 }
 
+export class GmailAuthorizationError extends Error {
+  constructor(readonly code: 'invalid_client' | 'invalid_grant', status: number) {
+    super('Gmail token exchange failed with status ' + status + ' (' + code + ')');
+  }
+}
+
 interface TokenResponse {
   ok: boolean;
   status: number;
@@ -124,6 +130,9 @@ export function createGmailAccessTokenExchange(
           oauthError = safeOAuthError(await response.json());
         } catch {
           // A malformed provider body must not hide the safe HTTP status.
+        }
+        if (oauthError === 'invalid_client' || oauthError === 'invalid_grant') {
+          throw new GmailAuthorizationError(oauthError, response.status);
         }
         const suffix = oauthError ? ' (' + oauthError + ')' : '';
         throw new Error('Gmail token exchange failed with status ' + response.status + suffix);

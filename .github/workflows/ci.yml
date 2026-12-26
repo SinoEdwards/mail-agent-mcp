@@ -55,6 +55,9 @@ jobs:
           test -f dist/setup.js
           test -f dist/enroll.js
 
+      - name: Verify MCP discovery in an isolated profile
+        run: npm run check:agent
+
       - name: Lint and type-check
         run: npm run lint
 
