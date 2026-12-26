@@ -5,7 +5,7 @@ import { ImapService } from './services/imap-service.js';
 import { AccountManager } from './services/account-manager.js';
 import { SmtpService } from './services/smtp-service.js';
 import { SpamService } from './services/spam-service.js';
-import metadata from '../server.json';
+import metadata from '../mcpb/manifest.json';
 import { registerTools, resolveEnabledTools } from './tools/index.js';
 import { AccountAuthResolver } from './credentials/account-auth.js';
 import { createGmailAccessTokenExchange } from './credentials/gmail-token-exchange.js';
@@ -22,7 +22,7 @@ const originalWrite = process.stdout.write.bind(process.stdout);
   return true;
 };
 
-dotenv.config();
+if (process.env.IMAP_MCP_SKIP_DOTENV !== '1') dotenv.config();
 
 const enabled = resolveEnabledTools(process.env, process.argv.slice(2));
 const available = (name: string) => !enabled || enabled.has(name);
@@ -37,9 +37,9 @@ const instructions = [
 
 const server = new McpServer({
   name: 'mail-agent-mcp',
-  title: metadata.title,
-  description: enabled ? 'Restricted QQ Mail and Gmail access. Check tools/list for available actions.' : metadata.description,
-  websiteUrl: metadata.websiteUrl,
+  title: metadata.display_name,
+  description: enabled ? 'Restricted QQ Mail and Gmail access. Check tools/list for available actions.' : 'Check QQ Mail and Gmail in one call. Read Gmail over HTTPS. Preview and confirm before sending.',
+  websiteUrl: metadata.homepage,
   version: metadata.version,
 }, { instructions });
 

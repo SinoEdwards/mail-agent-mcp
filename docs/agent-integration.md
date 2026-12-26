@@ -104,6 +104,8 @@ The 23-tool mailbox-read-only subset contains `mail_inbox_counts`, `mail_inbox_d
 
 ## Discovery and startup
 
+Search the official MCP Registry for `mail-agent-mcp` and match `io.github.SinoEdwards/qqmail-gmail-agent-mcp`. For Windows x64 use the [bundle instructions](../README.md#install-the-windows-bundle). Verify the MCPB SHA-256 before loading it. The bundle starts in counts mode with Gmail HTTPS. A new profile should report `not_configured` for each missing provider. Direct users to local enrollment and never collect provider credentials in chat.
+
 From a built clone:
 
     npm ci

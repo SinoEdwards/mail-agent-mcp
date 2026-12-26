@@ -86,14 +86,25 @@ describe('public release surface', () => {
 
   it('keeps release metadata consistent and automated publishing disabled', () => {
     const pkg = JSON.parse(read('package.json')) as Record<string, unknown>;
-    expect(pkg).toMatchObject({ name: 'mail-agent-mcp', version: '0.2.0' });
+    expect(pkg).toMatchObject({ name: 'mail-agent-mcp', version: '0.2.1' });
     const lock = JSON.parse(read('package-lock.json'));
     expect(lock.version).toBe(pkg.version);
     expect(lock.packages[''].version).toBe(pkg.version);
-    expect(read('README.md')).toContain('mail-agent-mcp@' + pkg.version);
+    const url = `https://github.com/SinoEdwards/mail-agent-mcp/releases/download/v${pkg.version}/mail-agent-mcp-${pkg.version}-win32-x64.mcpb`;
+    expect(read('README.md')).toContain(url);
+    expect(read('README.md')).toContain(JSON.parse(read('server.json')).packages[0].fileSha256);
+    expect(JSON.parse(read('mcpb/manifest.json'))).toMatchObject({
+      version: pkg.version, name: pkg.name,
+      compatibility: { platforms: ['win32'], runtimes: { node: '>=22.12.0' } },
+      user_config: { access: { default: 'counts' } },
+      server: { type: 'node', mcp_config: {
+        command: 'node', args: ['${__dirname}/server/start.mjs'],
+        env: { MAIL_AGENT_ACCESS: '${user_config.access}' },
+      } },
+    });
     expect(read('CHANGELOG.md')).toContain('## [' + pkg.version + ']');
     expect(pkg).toMatchObject({
-      mcpName: 'io.github.SinoEdwards/mail-agent-mcp',
+      mcpName: 'io.github.SinoEdwards/qqmail-gmail-agent-mcp',
       repository: {
         type: 'git',
         url: 'git+https://github.com/SinoEdwards/mail-agent-mcp.git',
@@ -103,9 +114,10 @@ describe('public release surface', () => {
     });
     const server = JSON.parse(read('server.json')) as Record<string, unknown>;
     expect(server).toMatchObject({
-      name: 'io.github.SinoEdwards/mail-agent-mcp',
+      name: 'io.github.SinoEdwards/qqmail-gmail-agent-mcp',
       version: pkg.version,
-      packages: [{ registryType: 'npm', identifier: pkg.name, version: pkg.version }],
+      packages: [{ registryType: 'mcpb', identifier: url, version: pkg.version,
+        fileSha256: expect.stringMatching(/^[0-9a-f]{64}$/), transport: { type: 'stdio' } }],
       repository: { url: 'https://github.com/SinoEdwards/mail-agent-mcp' },
     });
     expect(() => read('.github/workflows/release.yml')).toThrow();
@@ -141,7 +153,14 @@ describe('public release surface', () => {
     );
   });
 
-  it('has no active publisher, auto-merge, or private-author automation', () => {
+  it('keeps registry publication manual and separate from CI', () => {
+    const workflow = read('.github/workflows/publish-mcpb.yml');
+    expect(workflow).toMatch(/on:\s+workflow_dispatch:/);
+    expect(workflow).toMatch(/github.actor == github.repository_owner/);
+    expect(workflow).toContain('github.ref == \'refs/heads/main\'');
+    expect(workflow).toContain('sha256sum -c');
+    expect(workflow).toContain('login github-oidc');
+    expect(workflow).not.toMatch(/npm publish|contents: write|secrets\.|^  (push|release|pull_request|schedule):/m);
     for (const path of [
       '.github/workflows/release.yml',
       '.github/workflows/dependabot-auto-merge.yml',
