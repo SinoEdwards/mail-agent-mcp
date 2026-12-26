@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-27
+
 ### Added
 
 - Added `--counts`, `--digest` and `--read-only` startup profiles, unread counts without message reads, and interactive Gmail OAuth client replacement with identity verification and rollback on save failure.

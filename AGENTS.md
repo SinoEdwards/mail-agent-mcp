@@ -4,7 +4,7 @@ Repository instructions for human and AI contributors.
 
 ## Project
 
-Mail Agent MCP is a local-first TypeScript stdio MCP server for Gmail and QQ Mail. It provides IMAP search/read/organization, controlled attachments, and preview-confirmed SMTP sending. The independent project identity is SinoEdwards/mail-agent-mcp at version 0.1.1; npm and MCP Registry publication remain separately controlled.
+Mail Agent MCP is a local-first TypeScript stdio MCP server for Gmail and QQ Mail. It provides IMAP search/read/organization, controlled attachments, and preview-confirmed SMTP or Gmail HTTPS sending. The independent project identity is SinoEdwards/mail-agent-mcp. See package.json for the version. npm and MCP Registry publication remain separately controlled.
 
 ## Entry procedure
 

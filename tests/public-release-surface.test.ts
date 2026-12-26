@@ -33,7 +33,7 @@ describe('public release surface', () => {
     expect(readme).not.toMatch(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/);
   });
 
-  it('publishes machine-readable mail-agent metadata without claiming an unpublished package', () => {
+  it('ships machine-readable mail-agent package metadata', () => {
     const pkg = JSON.parse(read('package.json')) as {
       description?: string;
       keywords?: string[];
@@ -84,9 +84,14 @@ describe('public release surface', () => {
   });
 });
 
-  it('uses the approved independent GitHub identity and keeps publishing disabled', () => {
+  it('keeps release metadata consistent and automated publishing disabled', () => {
     const pkg = JSON.parse(read('package.json')) as Record<string, unknown>;
-    expect(pkg).toMatchObject({ name: 'mail-agent-mcp', version: '0.1.1' });
+    expect(pkg).toMatchObject({ name: 'mail-agent-mcp', version: '0.2.0' });
+    const lock = JSON.parse(read('package-lock.json'));
+    expect(lock.version).toBe(pkg.version);
+    expect(lock.packages[''].version).toBe(pkg.version);
+    expect(read('README.md')).toContain('mail-agent-mcp@' + pkg.version);
+    expect(read('CHANGELOG.md')).toContain('## [' + pkg.version + ']');
     expect(pkg).toMatchObject({
       mcpName: 'io.github.SinoEdwards/mail-agent-mcp',
       repository: {
@@ -99,7 +104,8 @@ describe('public release surface', () => {
     const server = JSON.parse(read('server.json')) as Record<string, unknown>;
     expect(server).toMatchObject({
       name: 'io.github.SinoEdwards/mail-agent-mcp',
-      version: '0.1.1',
+      version: pkg.version,
+      packages: [{ registryType: 'npm', identifier: pkg.name, version: pkg.version }],
       repository: { url: 'https://github.com/SinoEdwards/mail-agent-mcp' },
     });
     expect(() => read('.github/workflows/release.yml')).toThrow();
