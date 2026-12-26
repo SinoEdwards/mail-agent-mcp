@@ -1,6 +1,6 @@
 {
   "name": "mail-agent-mcp",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "QQ Mail (QQMail, QQ邮箱) and Gmail MCP server. Check both inboxes in one call, read Gmail over HTTPS, and preview before confirming delivery.",
   "main": "dist/index.js",
   "bin": {

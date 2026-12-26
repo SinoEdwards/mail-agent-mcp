@@ -19,7 +19,7 @@
 
 Local stdio server for Node.js 22.12+. Secure enrollment requires Windows Credential Manager, Gmail OAuth and/or a QQ Mail authorization code. Your MCP client receives the data you request. [Agent contract](docs/agent-integration.md) · [Security model](#security-model)
 
-> Public Preview · [Build from GitHub](#quick-start). The npm package and MCP Registry entry are unpublished. Counts and digest are available in the current source tree.
+> Public Preview · [Build from GitHub](#quick-start). [npm installation](#install-from-npm) · [Agent contract](docs/agent-integration.md)
 
 ## Features
 
@@ -57,6 +57,28 @@ The server exposes 50 tools in full mode. The `gmail_api_` tools read and previe
 - Spam helpers: inspection, domain lists, and explicitly enabled mutation tools.
 
 imap_send_email, imap_reply_to_email, and imap_forward_email are legacy handlers and are never registered. Sending requires a server-side frozen preview and a separate imap_confirm_send call with confirmed: true. See docs/agent-integration.md for a machine-readable contract and read/write boundaries.
+
+## Install from npm
+
+Use Windows with Node.js 22.12 or newer. Check the [package version and repository](https://www.npmjs.com/package/mail-agent-mcp/v/0.2.0) before installation. If the version is unavailable, use the [source setup](#quick-start).
+
+```powershell
+npm install --global mail-agent-mcp@0.2.0
+mail-agent-enroll --help
+```
+
+Run `mail-agent-enroll qq` or `mail-agent-enroll gmail` interactively for each provider you need. See [QQ Mail](#qq-mail-setup) and [Gmail](#gmail-setup) setup. Substitute `mail-agent-enroll` for `node dist/enroll.js` throughout this guide.
+
+**Windows paste tip.** Hidden prompts do not echo characters. If Enter returns `A value is required`, the prompt received no text. Copy the full value again using the provider's copy button, focus the terminal and use its Paste command (right-click or Shift+Insert where supported). Clipboard screenshots can replace copied text. Keep secrets out of command arguments and chat.
+
+For a local stdio client, choose `mail-agent-mcp` as the executable and `--counts` as its argument to start with unread counts only. For example, register the installed package with Codex on Windows using the absolute path to its JavaScript entry point.
+
+```powershell
+$entry = Join-Path (npm root --global) 'mail-agent-mcp/dist/index.js'
+codex mcp add mail-counts -- node "$entry" --counts
+```
+
+Use `--digest` for account discovery and headers or `--read-only` for mailbox reads including attachment downloads. Omitting the flag exposes the full set of tools unless environment restrictions are set.
 
 ## Quick start
 
@@ -289,9 +311,9 @@ The server requires a frozen preview and a separate `imap_confirm_send` call wit
 
 The MCP server and generic IMAP features may run there, but hardened Gmail/QQ enrollment currently requires Windows Credential Manager.
 
-### Is the npm package available?
+### Which package should I install?
 
-No. Version 0.1.1 is installed from [GitHub](https://github.com/SinoEdwards/mail-agent-mcp); npm and MCP Registry publishing remain separate future release decisions.
+Check that the exact version `mail-agent-mcp@0.2.0` is available from the public npm registry and points to this repository before installing. You can also build [the repository](https://github.com/SinoEdwards/mail-agent-mcp). The MCP Registry identifier is `io.github.SinoEdwards/mail-agent-mcp`.
 
 ## Roadmap
 
