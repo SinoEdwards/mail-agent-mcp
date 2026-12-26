@@ -223,6 +223,31 @@ describe('gmail-repair enrollment CLI', () => {
     return { deps, disposed, runGmailOAuth, rotate, authenticateOnly, output };
   }
 
+  it('changes only the selected account ceiling after successful HTTPS verification', async () => {
+    const current = gmailAccount();
+    const state = gmailSetup([current, { ...gmailAccount('second@example.test'), id: 'other' }]);
+    const saveGmailAuth = vi.fn();
+    const verifyGmailHttps = vi.fn(async () => { expect(saveGmailAuth).not.toHaveBeenCalled(); });
+    await runEnrollmentCli(['gmail-repair', current.id, '--access=digest'], {
+      ...state.deps, verifyGmailHttps, saveGmailAuth,
+    });
+    expect(state.runGmailOAuth).toHaveBeenCalledWith(expect.objectContaining({ access: 'digest' }));
+    expect(verifyGmailHttps).toHaveBeenCalledOnce();
+    expect(saveGmailAuth).toHaveBeenCalledWith(current, { ...current.auth, access: 'digest' });
+    expect(state.authenticateOnly).not.toHaveBeenCalled();
+  });
+
+  it('preserves the current ceiling during ordinary repairs', async () => {
+    const current = gmailAccount();
+    if (current.auth?.kind === 'oauth2') current.auth.access = 'counts';
+    const state = gmailSetup([current]);
+    const verifyGmailHttps = vi.fn();
+    await runEnrollmentCli(['gmail-repair'], { ...state.deps, verifyGmailHttps });
+    expect(verifyGmailHttps).toHaveBeenCalledOnce();
+    expect(state.runGmailOAuth).toHaveBeenCalledWith(expect.objectContaining({ access: 'counts' }));
+    expect(state.authenticateOnly).not.toHaveBeenCalled();
+  });
+
   it('verifies the new OAuth client against the selected mailbox before updating credentials', async () => {
     const state = gmailSetup();
     const { credentials } = state.deps;

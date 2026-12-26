@@ -162,6 +162,10 @@ export class AccountManager {
       throw new Error(`Account with id ${id} not found`);
     }
 
+    if (updates.auth) assertCredentialTarget({ ...existingAccount, ...updates });
+    if (existingAccount.auth && ['user', 'host', 'port', 'tls', 'smtp', 'auth', 'loginMethod'].some(key => key in updates)) {
+      throw new Error('Provider sign-in and connection settings must be changed in local Setup');
+    }
     const candidate = {
       ...existingAccount,
       ...updates,
@@ -355,10 +359,23 @@ export class AccountManager {
     this.accounts.set(current.id, current);
   }
 
+  /** Setup must not overwrite an unreadable store, or decrypt unrelated legacy passwords. */
+  enrolledAccounts(): ImapAccount[] {
+    let stored: unknown;
+    try {
+      stored = JSON.parse(readFileSync(this.configPath, 'utf8'));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+      throw new Error('Account configuration unavailable');
+    }
+    if (!Array.isArray(stored) || stored.some(a => !a || !a.id || typeof a.user !== 'string')
+      || new Set(stored.map(a => a.id)).size !== stored.length) throw new Error('Invalid account configuration');
+    return stored.filter(a => a.auth?.provider === 'gmail' || a.auth?.provider === 'qq');
+  }
+
   /** Match enrolled providers without decrypting unrelated account passwords. */
   getProviderIds(provider: 'qq' | 'gmail'): string[] {
-    this.loadAccountsSync();
-    return [...this.accounts.values()].filter(a => a.auth?.provider === provider).map(a => a.id);
+    return this.enrolledAccounts().filter(a => a.auth?.provider === provider).map(a => a.id);
   }
 
   getAllAccounts(): ImapAccount[] {

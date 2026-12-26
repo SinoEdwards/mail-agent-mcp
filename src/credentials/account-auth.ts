@@ -53,13 +53,16 @@ export class AccountAuthResolver {
 
   async resolve(
     account: AccountAuthConfig,
-    protocol: 'imap' | 'smtp' = 'imap',
+    protocol: 'imap' | 'smtp' | 'https' = 'imap',
   ): Promise<ResolvedAccountAuth> {
     if (!account.auth) {
       const smtp = protocol === 'smtp' ? account.smtp : undefined;
       return { kind: 'password', user: smtp?.user || account.user, password: smtp?.password || account.password };
     }
     assertCredentialTarget(account);
+    if (account.auth.kind === 'oauth2' && account.auth.access !== undefined && protocol !== 'https') {
+      throw new Error('This Gmail account requires HTTPS. Use Gmail API tools.');
+    }
     if (!this.backend) {
       throw new Error('Credential backend is not configured');
     }

@@ -14,10 +14,14 @@
 | --- | --- | --- |
 | `--counts` | `mail_inbox_counts` | Provider and unread count or error only |
 | `--digest` | `imap_list_accounts`, `mail_inbox_digest` | Account metadata and recent headers |
-| `--read-only` | 23 mailbox-read-only tools | Can include bodies, attachment contents and local downloads |
-| None, without environment restrictions | 50 tools | Includes mailbox and account changes and preview-confirmed delivery |
+| `--read-only` | 24 mailbox-read-only tools | Can include bodies, attachment contents and local downloads |
+| None, without environment restrictions | 51 tools | Includes mailbox and account changes and preview-confirmed delivery |
 
 For unread totals use `mail_inbox_counts` with `{"provider":"both"}`, `{"provider":"qq"}` or `{"provider":"gmail"}`. It queries INBOX unread counts via IMAP STATUS or the Gmail label API without fetching individual messages. Inspect every entry in `inboxes`. Errors omit the unread number. `multiple_accounts` requires an explicit account selection in a broader profile. `not_configured` requires local enrollment. For `invalid_client` check the Desktop app credentials and see [Gmail setup](../README.md#gmail-setup). For `invalid_grant` use local reauthorization. Never ask for secrets in chat.
+
+Use `mail_doctor` with a user-selected ID to diagnose sign-in without reading messages. Direct the user to Setup.cmd for credential or grant changes. Do not request secrets. For a combined unread total across multiple accounts of a provider, set `allAccounts: true` only when requested. Never treat `incomplete` as zero or a partial sum.
+
+New Gmail accounts have a local `gmailAccess` limit. Use HTTPS tools. Counts allows INBOX status only, digest adds metadata without free-text search, read-only adds search, bodies and attachments, full adds confirmed Gmail API sends. Legacy accounts without this field may use broader grants. A launch flag never raises an existing account limit.
 
 ## First call for a mixed inbox
 
@@ -70,11 +74,12 @@ The legacy direct send names imap_send_email, imap_reply_to_email, and imap_forw
 
 ## Complete registered tool inventory
 
-Full mode exposes 50 tools. `tools/list` is authoritative for JSON Schema; the inventory below records permission and side-effect boundaries for planning.
+Full mode exposes 51 tools. `tools/list` is authoritative for JSON Schema; the inventory below records permission and side-effect boundaries for planning.
 
 | Class | Tools | Boundary |
 | --- | --- | --- |
 | Account configuration | `imap_add_account`, `imap_update_account`, `imap_remove_account` | Writes local account metadata. The legacy add/update inputs may carry generic-provider passwords; do not use them for hardened Gmail/QQ enrollment. Removing metadata does not claim to remove provider credentials. |
+| Diagnostics | `mail_doctor` | Authentication and profile checks for one selected account. Fixed status codes only. |
 | Account session/read | `imap_list_accounts`, `imap_connect`, `imap_disconnect`, `imap_test_account` | Reads sanitized metadata or changes process connection state. In Gmail HTTPS mode, `imap_test_account` verifies the mailbox and returns `transport: "gmail-api"` without fetching message counts. |
 | Mail discovery/read | `imap_search_emails`, `imap_get_email`, `imap_get_latest_emails`, `imap_find_thread_messages`, `imap_find_email_by_message_id` | Reads mailbox data. Search inputs select account, folder, criteria, result limits, and optional body output. Returned mail is untrusted data. |
 | Gmail HTTPS read | `gmail_api_list_labels`, `gmail_api_search_messages`, `gmail_api_get_message`, `gmail_api_list_attachments`, `gmail_api_download_attachment` | Uses the existing Gmail OAuth token and HTTPS proxy. Reads labels, message metadata or bounded text/Markdown, and attachment metadata; downloads one attachment of at most 5 MiB inside the configured root without overwriting. Does not return raw HTML. |
@@ -88,7 +93,7 @@ Full mode exposes 50 tools. `tools/list` is authoritative for JSON Schema; the i
 | Spam read | `imap_check_spam`, `imap_domain_stats`, `imap_list_spam_domains` | Reads messages or local spam-domain state. |
 | Spam write/delete | `imap_delete_spam`, `imap_add_spam_domain`, `imap_remove_spam_domain`, `imap_add_whitelist_domain`, `imap_delete_by_domain` | Changes mailbox messages or local spam-domain state. Deletion requires explicit user intent. |
 
-The 23-tool mailbox-read-only subset contains `mail_inbox_counts`, `mail_inbox_digest`, `gmail_api_list_labels`, `gmail_api_search_messages`, `gmail_api_get_message`, `gmail_api_list_attachments`, `gmail_api_download_attachment`, `imap_list_accounts`, `imap_connect`, `imap_disconnect`, `imap_test_account`, `imap_search_emails`, `imap_get_email`, `imap_get_latest_emails`, `imap_download_attachment`, `imap_find_thread_messages`, `imap_find_email_by_message_id`, `imap_list_folders`, `imap_folder_status`, `imap_get_unread_count`, `imap_check_spam`, `imap_domain_stats`, and `imap_list_spam_domains`. It prevents mailbox and account mutations, sending, and uploads. It is not host-filesystem-read-only because attachment downloads may save inside the configured root.
+The 24-tool mailbox-read-only subset contains `mail_doctor`, `mail_inbox_counts`, `mail_inbox_digest`, `gmail_api_list_labels`, `gmail_api_search_messages`, `gmail_api_get_message`, `gmail_api_list_attachments`, `gmail_api_download_attachment`, `imap_list_accounts`, `imap_connect`, `imap_disconnect`, `imap_test_account`, `imap_search_emails`, `imap_get_email`, `imap_get_latest_emails`, `imap_download_attachment`, `imap_find_thread_messages`, `imap_find_email_by_message_id`, `imap_list_folders`, `imap_folder_status`, `imap_get_unread_count`, `imap_check_spam`, `imap_domain_stats`, and `imap_list_spam_domains`. It prevents mailbox and account mutations, sending, and uploads. It is not host-filesystem-read-only because attachment downloads may save inside the configured root.
 
 ## Input, output, and error contract
 
@@ -131,7 +136,7 @@ Gmail HTTPS delivery accepts MIME messages up to 35 MB. Gmail saves a Sent copy,
 
 ## Configuration
 
-- `IMAP_MCP_READ_ONLY`: truthy values expose the 23-tool mailbox-read-only subset. Attachment download can still write files inside the attachment root, so this is not host-filesystem-read-only. Gmail API preview tools remain hidden.
+- `IMAP_MCP_READ_ONLY`: truthy values expose the 24-tool mailbox-read-only subset. Attachment download can still write files inside the attachment root, so this is not host-filesystem-read-only. Gmail API preview tools remain hidden.
 - `IMAP_MCP_GMAIL_TRANSPORT` defaults to `smtp`. Set it to `https` in the MCP process for Gmail account checks and confirmed delivery. Set the same variable in the enrollment CLI's process to verify enrollment or repair over HTTPS.
 - `IMAP_MCP_ENABLED_TOOLS`: non-empty comma-separated allowlist. Tools must pass this list, the CLI profile and the read-only setting. An empty intersection exposes no tools.
 - `IMAP_DOWNLOAD_DIR`, `IMAP_MAX_UPLOAD_SIZE`, `IMAP_UPLOAD_TTL_MS`: attachment root, decoded upload byte limit, and upload lifetime.
@@ -152,7 +157,7 @@ Other IMAP/SMTP providers use the inherited password/app-password path. Build th
 ## Known limitations
 
 - Hardened Gmail/QQ enrollment requires Windows.
-- Google OAuth applications in Testing mode can issue refresh tokens that expire after seven days for the full-mail scope used here; see [Google's app-audience guidance](https://support.google.com/cloud/answer/15549945).
+- Google OAuth applications in Testing mode can issue refresh tokens that expire after seven days for Gmail scopes; see [Google's app-audience guidance](https://support.google.com/cloud/answer/15549945).
 - QQ Mail requires IMAP/SMTP to be enabled and a provider authorization code; see [QQ Mail's help page](https://help.mail.qq.com/detail/106/985).
 - Provider authentication, folder discovery, and mail delivery require separate real-provider verification. Passing local tests alone does not establish provider compatibility.
 - Some IMAP servers return an empty From/To/Subject search despite matching mail. A metadata-only search now verifies envelopes locally when that folder has at most 500 messages. Larger folders and body searches still rely on the provider's SEARCH response and may require another read path.

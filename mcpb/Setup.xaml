@@ -1,0 +1,107 @@
+<Window xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        Title="Mail Agent MCP  ·  Setup" Width="872" Height="726" MinWidth="785" MinHeight="560"
+        WindowStartupLocation="CenterScreen" Background="#F3F6FA" FontFamily="Segoe UI, Microsoft YaHei UI"
+        TextOptions.TextFormattingMode="Display" Foreground="#162C46" FontSize="14">
+  <Window.Resources>
+    <Style TargetType="Button">
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Foreground" Value="#145D60"/>
+      <Setter Property="Background" Value="#E0F3F0"/>
+      <Setter Property="Padding" Value="15,9"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border Name="bg" Background="{TemplateBinding Background}" CornerRadius="7" Padding="{TemplateBinding Padding}">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="bg" Property="Opacity" Value="0.82"/></Trigger>
+              <Trigger Property="IsEnabled" Value="False"><Setter TargetName="bg" Property="Opacity" Value="0.45"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="TextBlock" x:Key="label">
+      <Setter Property="Foreground" Value="#435670"/>
+      <Setter Property="Margin" Value="0,10,0,5"/>
+      <Setter Property="FontSize" Value="13"/>
+    </Style>
+    <Style TargetType="TextBox">
+      <Setter Property="Padding" Value="8,6"/>
+      <Setter Property="BorderBrush" Value="#B9C9D9"/>
+      <Setter Property="MaxLength" Value="254"/>
+    </Style>
+    <Style TargetType="ComboBox">
+      <Setter Property="Padding" Value="8,5"/>
+      <Setter Property="MinHeight" Value="32"/>
+    </Style>
+  </Window.Resources>
+  <DockPanel>
+    <Border DockPanel.Dock="Top" Padding="26,18" Background="#142C46">
+      <DockPanel>
+        <Button Name="LanguageButton" DockPanel.Dock="Right" VerticalAlignment="Center" Foreground="White" Background="#2A465F"/>
+        <Border DockPanel.Dock="Left" Height="42" Width="42" Background="#1D9D90" CornerRadius="11" Margin="0,0,15,0">
+          <Path Stroke="White" StrokeThickness="2" HorizontalAlignment="Center" VerticalAlignment="Center" StrokeLineJoin="Round"
+                Data="M1,1 H25 V18 H1 Z M1,2 L13,11 L25,2"/>
+        </Border>
+        <StackPanel>
+          <TextBlock Text="Mail Agent MCP" FontSize="22" Foreground="White" FontWeight="SemiBold"/>
+          <TextBlock Name="Subtitle" Foreground="#AACED9" FontSize="13" Margin="0,2,0,0"/>
+        </StackPanel>
+      </DockPanel>
+    </Border>
+    <Border DockPanel.Dock="Bottom" Background="#FFFFFF" Padding="26,13" BorderBrush="#DBE3EC" BorderThickness="0,1,0,0">
+      <DockPanel>
+        <Button DockPanel.Dock="Right" Name="CopyConfig" Margin="16,0,0,0" VerticalAlignment="Center"/>
+        <TextBlock Name="Status" FontSize="13" LineHeight="20" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="#126B60"/>
+      </DockPanel>
+    </Border>
+    <Grid Margin="20,18">
+      <Grid.ColumnDefinitions><ColumnDefinition Width="0.83*"/><ColumnDefinition Width="1.4*"/></Grid.ColumnDefinitions>
+      <Border Padding="19" Background="White" CornerRadius="12" Margin="0,0,14,0">
+        <DockPanel>
+          <TextBlock DockPanel.Dock="Top" Name="AccountsLabel" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,12"/>
+          <Button DockPanel.Dock="Top" Name="NewAccount" Margin="0,0,0,9"/>
+          <TextBlock DockPanel.Dock="Bottom" Name="Privacy" FontSize="12" Foreground="#51677D" TextWrapping="Wrap" LineHeight="19" Margin="0,14,0,0"/>
+          <Button DockPanel.Dock="Bottom" Name="Check" Margin="0,10,0,0"/>
+          <ListBox Name="Accounts" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch">
+            <ListBox.ItemTemplate><DataTemplate>
+              <StackPanel Margin="6,9">
+                <TextBlock Text="{Binding name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                <TextBlock Text="{Binding email}" ToolTip="{Binding email}" TextTrimming="CharacterEllipsis" Foreground="#51677D" FontSize="12"/>
+                <TextBlock Text="{Binding access}" Foreground="#08756B" FontSize="12"/>
+              </StackPanel>
+            </DataTemplate></ListBox.ItemTemplate>
+          </ListBox>
+        </DockPanel>
+      </Border>
+      <Border Grid.Column="1" Padding="21,16,18,15" Background="White" CornerRadius="12">
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+          <StackPanel Margin="0,0,5,2">
+            <TextBlock Name="FormTitle" FontWeight="SemiBold" FontSize="18" Margin="0,0,0,10"/>
+            <ComboBox Name="Provider" SelectedIndex="0"><ComboBoxItem Content="QQ Mail"/><ComboBoxItem Content="Gmail"/></ComboBox>
+            <Grid Name="Identity">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="1.5*"/><ColumnDefinition Width="1*"/></Grid.ColumnDefinitions>
+              <StackPanel Margin="0,0,10,0"><TextBlock Name="EmailLabel" Style="{StaticResource label}"/><TextBox Name="Email"/></StackPanel>
+              <StackPanel Grid.Column="1"><TextBlock Name="AliasLabel" Style="{StaticResource label}"/><TextBox Name="Alias"/></StackPanel>
+            </Grid>
+            <StackPanel Name="ClientPanel">
+              <TextBlock Name="ClientLabel" Style="{StaticResource label}"/><TextBox Name="ClientId" IsUndoEnabled="False"/>
+            </StackPanel>
+            <TextBlock Name="SecretLabel" Style="{StaticResource label}"/>
+            <PasswordBox Name="Secret" Padding="8,6" BorderBrush="#B9C9D9" MaxLength="1024" PasswordChar="●"/>
+            <TextBlock Name="HelpText" Foreground="#51677D" TextWrapping="Wrap" LineHeight="18" Margin="0,6,0,0" FontSize="12"/>
+            <TextBlock Name="ProfileLabel" Style="{StaticResource label}"/>
+            <ComboBox Name="Profile" SelectedIndex="0"/>
+            <Border Background="#F2F7FB" Padding="11,8" CornerRadius="6" Margin="0,9,0,12">
+              <TextBlock Name="Hint" TextWrapping="Wrap" FontSize="13" LineHeight="19" Foreground="#344E68"/>
+            </Border>
+            <Button Name="Save" Foreground="White" Background="#08776F" Padding="12,11"/>
+          </StackPanel>
+        </ScrollViewer>
+      </Border>
+    </Grid>
+  </DockPanel>
+</Window>

@@ -86,7 +86,7 @@ describe('public release surface', () => {
 
   it('keeps release metadata consistent and automated publishing disabled', () => {
     const pkg = JSON.parse(read('package.json')) as Record<string, unknown>;
-    expect(pkg).toMatchObject({ name: 'mail-agent-mcp', version: '0.2.1' });
+    expect(pkg).toMatchObject({ name: 'mail-agent-mcp', version: '0.3.0' });
     const lock = JSON.parse(read('package-lock.json'));
     expect(lock.version).toBe(pkg.version);
     expect(lock.packages[''].version).toBe(pkg.version);

@@ -19,6 +19,15 @@ try {
     SystemRoot: process.env.SystemRoot, PATH: process.env.PATH,
     IMAP_MCP_CONFIG_DIR: join(temp, 'empty'), IMAP_DOWNLOAD_DIR: join(temp, 'downloads'),
   }};
+  const desktop = input => JSON.parse(execFileSync(process.execPath, ['server/enroll.js', '--desktop'],
+    { ...options, input: JSON.stringify(input), encoding: 'utf8' }));
+  assert.deepEqual(desktop({ action: 'list' }), { status: 'ok', accounts: [] });
+  assert.deepEqual(desktop({ action: 'check', id: 'missing' }), { status: 'not_configured' });
+  assert.deepEqual(desktop({ action: 'add', provider: 'gmail', email: 'invalid' }), { status: 'invalid_input' });
+  assert.ok(readFileSync(join(temp, 'Setup.cmd'), 'utf8').includes('Setup.ps1'));
+  const ui = execFileSync('powershell.exe', ['-NoProfile', '-STA', '-File', 'server/Setup.ps1', '-SelfTest'],
+    { ...options, env: { ...process.env, ...options.env } });
+  assert.match(ui.toString(), /Local setup UI OK/);
   const help = execFileSync(process.execPath, ['server/enroll.js', '--help'], options);
   assert.match(help.toString(), /qq\|gmail/);
   execFileSync(process.execPath, ['--input-type=module', '-e',

@@ -10,6 +10,7 @@ import { spamTools } from './spam-tools.js';
 import { safeSendTools } from './safe-send-tools.js';
 import { GmailApiService } from '../services/gmail-api-service.js';
 import { gmailApiTools } from './gmail-api-tools.js';
+import { mailDoctorTool } from './mail-doctor.js';
 import { inboxCountsTool } from './inbox-counts.js';
 import { inboxDigestTool } from './inbox-digest.js';
 import { gmailHttpsEnabled } from '../utils/gmail-transport.js';
@@ -29,6 +30,7 @@ const BLOCKED_DIRECT_SEND_TOOLS = new Set([
  * is enabled. Keep this list in sync when adding new read-only tools.
  */
 export const READ_ONLY_TOOLS: readonly string[] = [
+  'mail_doctor',
   'mail_inbox_counts',
   'mail_inbox_digest',
   'gmail_api_list_labels',
@@ -166,6 +168,7 @@ export function registerTools(
   const registered: string[] = [];
   const target = createFilteredServer(server, enabled, seen, registered);
 
+  mailDoctorTool(target, accountManager, imapService, gmailApiService);
   inboxCountsTool(target, accountManager, imapService, gmailApiService);
   inboxDigestTool(target, accountManager, imapService, gmailApiService);
 

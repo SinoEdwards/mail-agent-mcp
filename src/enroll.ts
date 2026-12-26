@@ -2,11 +2,14 @@
 import { pathToFileURL } from 'node:url';
 import { createInterface } from 'node:readline/promises';
 import open from 'open';
+import { readSetupRequest, setupAction } from './setup-desktop.js';
+import { checkMailbox } from './tools/mail-doctor.js';
 import { AccountAuthResolver } from './credentials/account-auth.js';
 import { AccountEnrollmentService } from './credentials/account-enrollment.js';
 import type { CredentialBackend, CredentialReader } from './credentials/credential-backend.js';
 import { credentialTargetsForAccount, gmailClientSecretTarget, gmailClientSecretTargetsForAccount } from './credentials/credential-backend.js';
 import { CredentialRollbackError, rotateCredential, type CredentialRotationOptions } from './credentials/credential-rotation.js';
+import { gmailAccessLevels, type GmailAccess } from './credentials/gmail-access.js';
 import { runGmailOAuthLoopback } from './credentials/gmail-oauth-loopback.js';
 import { createGmailAccessTokenExchange } from './credentials/gmail-token-exchange.js';
 import { WindowsCredentialBackend } from './credentials/windows-credential-backend.js';
@@ -97,7 +100,8 @@ export async function runEnrollmentCli(
       + '  qq-repair  Replace and verify a selected credential-backed QQ account\n'
       + '  gmail-repair  Reauthorize and verify a selected Gmail account\n'
       + '  gmail-repair [account-id-or-name] --replace-client  Verify a new Desktop client via HTTPS and update the same account\n'
-      + '\nSet IMAP_MCP_GMAIL_TRANSPORT=https to verify Gmail using HTTPS.\n',
+      + '\nGmail defaults to counts over HTTPS. Append --access=counts|digest|read-only|full to gmail or gmail-repair.\n'
+      + 'Use gmail --legacy-imap only for the broad IMAP/SMTP grant.\n',
     );
     return;
   }
@@ -114,6 +118,14 @@ export async function runEnrollmentCli(
     throw new Error('QQ credential repair requires an interactive terminal for secret input');
   }
 
+  let requested: GmailAccess | undefined;
+  if ((command === 'gmail' || command === 'gmail-repair') && argv.at(-1)?.startsWith('--access=')) {
+    requested = argv.at(-1)!.slice('--access='.length) as GmailAccess;
+    if (!gmailAccessLevels.includes(requested)) throw new Error('Invalid Gmail access profile');
+    argv = argv.slice(0, -1);
+  }
+  const legacy = command === 'gmail' && argv[1] === '--legacy-imap' && !requested;
+  if (command === 'gmail' && argv.length !== (legacy ? 2 : 1)) throw new Error('Invalid Gmail enrollment options');
   const replaceClient = command === 'gmail-repair' && argv.at(-1) === '--replace-client';
   if (replaceClient && !dependencies.prompt && !(dependencies.stdinIsTTY ?? process.stdin.isTTY)) {
     throw new Error('Gmail client replacement requires an interactive terminal');
@@ -158,7 +170,7 @@ export async function runEnrollmentCli(
       }
       const accounts = dependencies.getAccounts
         ? dependencies.getAccounts()
-        : new AccountManager().getAllAccounts();
+        : new AccountManager().enrolledAccounts();
       const eligible = accounts.filter((account) =>
         account.auth?.kind === 'credential' && account.auth.provider === 'qq',
       );
@@ -225,7 +237,7 @@ export async function runEnrollmentCli(
       }
       const accounts = dependencies.getAccounts
         ? dependencies.getAccounts()
-        : new AccountManager().getAllAccounts();
+        : new AccountManager().enrolledAccounts();
       const eligible = accounts.filter((account) =>
         account.auth?.kind === 'oauth2' && account.auth.provider === 'gmail',
       );
@@ -243,7 +255,7 @@ export async function runEnrollmentCli(
       }
       const account = selected[0]!;
       const auth = account.auth!;
-      if (replaceClient && eligible.some(a => a !== account && a.user.toLowerCase() === account.user.toLowerCase())) {
+      if ((replaceClient || requested) && eligible.some(a => a !== account && a.user.toLowerCase() === account.user.toLowerCase())) {
         throw new Error('Gmail client replacement refused for shared credential targets');
       }
       const clientId = replaceClient
@@ -258,6 +270,7 @@ export async function runEnrollmentCli(
       ) {
         throw new Error('Gmail credential target mismatch');
       }
+      const access = requested ?? auth.access;
       const selectedTarget = auth.credentialTarget;
       if (activeGmailRepairs.has(selectedTarget)) {
         throw new Error('Gmail repair is already in progress');
@@ -275,13 +288,31 @@ export async function runEnrollmentCli(
           clientId,
           ...(clientSecret ? { clientSecret } : {}),
           loginHint: account.user,
+          ...(access ? { access } : {}),
           openBrowser: dependencies.openBrowser
             ?? (async (url) => { await open(url); }),
         });
+        if (requested && !replaceClient && requested !== auth.access) {
+          const updated = { ...auth, access: requested };
+          await verifyHttps({ ...account, auth: updated }, {
+            read(target) {
+              if (target === selectedTarget) return { read: () => refreshToken, dispose() {} };
+              return target === auth.clientSecretTarget ? credentials.read(target) : undefined;
+            },
+          });
+          await rotateCredential({
+            credentials, target: selectedTarget, expectedTarget: selectedTarget, replacement: refreshToken,
+            verify: () => dependencies.saveGmailAuth
+              ? dependencies.saveGmailAuth(account, updated)
+              : new AccountManager(credentials).saveGmailAuth(account, updated),
+          });
+          writeOutput('Gmail access verified and updated. Restart the MCP server.\n');
+          return;
+        }
         if (replaceClient) {
           if (!clientSecret) throw new Error('Missing Gmail client secret');
           const secretTarget = auth.clientSecretTarget ?? gmailClientSecretTarget(account.user);
-          const updated = { ...auth, clientId, clientSecretTarget: secretTarget };
+          const updated = { ...auth, clientId, clientSecretTarget: secretTarget, ...(access ? { access } : {}) };
           // Verify against the selected mailbox before changing either credential.
           await verifyHttps({ ...account, auth: updated }, {
             read(target) {
@@ -303,7 +334,7 @@ export async function runEnrollmentCli(
           return;
         }
         const verify = async (): Promise<void> => {
-          if (gmailHttps) {
+          if (gmailHttps || access) {
             await verifyHttps(account, credentials);
             return;
           }
@@ -344,14 +375,26 @@ export async function runEnrollmentCli(
       if (!provider) writeOutput('Provider must be qq or gmail.\n');
     }
 
-    const gmailHttps = provider === 'gmail' && gmailHttpsEnabled();
+    const access = legacy ? undefined : requested ?? 'counts';
+    const gmailHttps = provider === 'gmail' && (access !== undefined || gmailHttpsEnabled());
     const email = await ask('Email address');
     const name = await ask('Account name', { defaultValue: email });
     const credentials = dependencies.credentials ?? new WindowsCredentialBackend();
-    const enrollment = new AccountEnrollmentService(
-      credentials,
-      new AccountManager(credentials),
-    );
+    const checkNew = (manager: AccountManager) => {
+      if (manager.enrolledAccounts().some(a => a.auth?.provider === provider
+        && a.user.toLowerCase() === email.trim().toLowerCase())) {
+        throw new Error('Account already enrolled. Use account repair.');
+      }
+    };
+    checkNew(new AccountManager(credentials));
+    const enrollment = new AccountEnrollmentService(credentials, {
+      addAccount(account) {
+        // Browser consent can take minutes. Check again against the current file.
+        const manager = new AccountManager(credentials);
+        checkNew(manager);
+        return manager.addAccount(account);
+      },
+    });
 
     if (provider === 'qq') {
       const authorizationCode = await ask('QQ Mail authorization code', {
@@ -361,6 +404,12 @@ export async function runEnrollmentCli(
         email,
         name,
         authorizationCode,
+      }, async (candidate, reader) => {
+        try {
+          await new ImapService(new AccountAuthResolver(reader)).authenticateOnly({ ...candidate, id: 'pending' });
+        } catch {
+          throw new Error('QQ authentication failed. Check IMAP, connection and authorization code.');
+        }
       });
       writeOutput(`QQ Mail account enrolled: ${account.id}\n`);
       return;
@@ -376,6 +425,7 @@ export async function runEnrollmentCli(
       clientId,
       clientSecret,
       loginHint: email,
+      ...(access ? { access } : {}),
       openBrowser: dependencies.openBrowser ?? (async (url) => { await open(url); }),
     });
     const account = await enrollment.enrollGmail({
@@ -384,6 +434,7 @@ export async function runEnrollmentCli(
       clientId,
       clientSecret,
       refreshToken,
+      ...(access ? { access } : {}),
     }, gmailHttps ? verifyHttps : undefined);
     writeOutput(`Gmail account enrolled: ${account.id}\n`);
   } finally {
@@ -392,9 +443,24 @@ export async function runEnrollmentCli(
   }
 }
 
+async function runDesktopAction(): Promise<void> {
+  if (process.platform !== 'win32' || process.arch !== 'x64') throw new Error('Unsupported system');
+  const input = await readSetupRequest();
+  const credentials = new WindowsCredentialBackend();
+  const resolver = new AccountAuthResolver(credentials, createGmailAccessTokenExchange({ credentials }));
+  const result = await setupAction(input, {
+    accounts: () => new AccountManager(credentials).enrolledAccounts(),
+    check: account => checkMailbox(account, new ImapService(resolver), new GmailApiService(resolver)),
+    enroll: runEnrollmentCli,
+  });
+  process.stdout.write(JSON.stringify(result));
+}
+
 const entry = process.argv[1];
 if (entry && import.meta.url === pathToFileURL(entry).href) {
-  runEnrollmentCli().catch((error: unknown) => {
+  if (process.argv[2] === '--desktop') {
+    runDesktopAction().catch(() => { process.stdout.write(JSON.stringify({ status: 'unavailable' })); });
+  } else runEnrollmentCli().catch((error: unknown) => {
     const message =
       error instanceof Error ? error.message : 'Account enrollment failed';
     process.stderr.write(`Enrollment failed: ${message}\n`);

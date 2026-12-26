@@ -27,7 +27,7 @@ Local stdio server for Node.js 22.12+. Secure enrollment requires Windows Creden
 - QQ Mail IMAP/SMTP enrollment with hidden authorization-code input and rollback-safe credential repair.
 - IMAP search, read, recent mail, folders, flags, keywords, move, guarded delete, drafts, and attachments.
 - Gmail HTTPS API tools for labels, search, metadata, bounded text/Markdown bodies, and bounded attachment downloads when Gmail IMAP is unavailable.
-- Optional Gmail HTTPS mode for account verification, reading, and preview-confirmed sending, replying, and forwarding.
+- Gmail HTTPS mode for account verification, reading, and preview-confirmed sending, replying, and forwarding.
 - Read-only mode and explicit MCP tool allowlists.
 - Attachment path confinement with a configurable local root.
 - Local stdio transport; no hosted service and no telemetry in project code.
@@ -36,17 +36,18 @@ Local stdio server for Node.js 22.12+. Secure enrollment requires Windows Creden
 
 | Provider | Authentication | Receive | Send | Enrollment |
 | --- | --- | --- | --- | --- |
-| Gmail / Google Workspace | OAuth 2.0 desktop client, PKCE, refresh token | Gmail API read tools or IMAP | SMTP OAuth2 by default, with an opt-in Gmail HTTPS API route | Windows CLI |
-| QQ Mail | QQ authorization code | IMAP | SMTP | Windows CLI |
+| Gmail / Google Workspace | OAuth 2.0 desktop client, PKCE, refresh token | Scoped Gmail HTTPS or legacy IMAP | Gmail HTTPS with send access or legacy SMTP | Windows wizard or CLI |
+| QQ Mail | QQ authorization code | IMAP | SMTP | Windows wizard or CLI |
 | Other IMAP/SMTP providers | Legacy password/app-password account path | IMAP | SMTP | Legacy tools/web setup |
 
 The hardened Credential Manager enrollment path is currently Windows-only. Generic-provider compatibility remains available, but its legacy password store is not equivalent to Windows Credential Manager; see Security model.
 
 ## MCP tools
 
-The server exposes 50 tools in full mode. The `gmail_api_` tools read and preview by Gmail API ID. Safe-send confirmation uses `imap_confirm_send` for both transports.
+The server exposes 51 tools in full mode. The `gmail_api_` tools read and preview by Gmail API ID. Safe-send confirmation uses `imap_confirm_send` for both transports.
 
-- Private counts: `mail_inbox_counts` queries IMAP STATUS for QQ Mail and the Gmail INBOX label over HTTPS. Select `qq`, `gmail` or `both`. Requires one enrolled account per requested provider.
+- Private counts: `mail_inbox_counts` queries IMAP STATUS for QQ Mail and the Gmail INBOX label over HTTPS. Select `qq`, `gmail` or `both`. For two or more accounts on one provider, explicitly request a total with `allAccounts: true` (up to ten accounts per provider). An incomplete sum is never returned as the total.
+- Connection check: `mail_doctor` accepts a selected `accountId` in read-only or full mode. Reports a status and next step without opening messages.
 - Cross-account headers: `mail_inbox_digest` accepts 1–5 explicit account IDs, up to 5 recent messages each. Gmail uses HTTPS regardless of delivery mode. QQ Mail uses IMAP.
 - Accounts: imap_add_account, imap_update_account, imap_list_accounts, imap_remove_account, imap_connect, imap_disconnect, imap_test_account.
 - Read/search: imap_search_emails, imap_get_email, imap_get_latest_emails, imap_find_thread_messages, imap_find_email_by_message_id.
@@ -60,23 +61,27 @@ imap_send_email, imap_reply_to_email, and imap_forward_email are legacy handlers
 
 ## Install the Windows bundle
 
-[Download mail-agent-mcp-0.2.1-win32-x64.mcpb](https://github.com/SinoEdwards/mail-agent-mcp/releases/download/v0.2.1/mail-agent-mcp-0.2.1-win32-x64.mcpb) · [Registry metadata](server.json) · [Release notes](https://github.com/SinoEdwards/mail-agent-mcp/releases/tag/v0.2.1)
+**Windows 免编译安装** · [下载 ZIP 配置向导](https://github.com/SinoEdwards/mail-agent-mcp/releases/download/v0.3.0/mail-agent-mcp-0.3.0-win32-x64.zip) · [官方 MCP Registry](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.SinoEdwards%2Fqqmail-gmail-agent-mcp/versions/latest)
 
-Windows x64 with x64 Node.js 22.12+ required. Production dependencies are included. Verify the download in PowerShell from its folder before opening the unsigned bundle.
+在 Windows x64 上安装 64 位 Node.js 22.12+。校验后将 ZIP 全部解压到固定目录，双击 `Setup.cmd`。添加邮箱或检查已有连接，然后复制启动配置。Gmail 需要自己的 Google 桌面应用凭据。默认只查未读数，若需查看邮件头请选择 digest。更新授权不会自动重启客户端。
+
+[Download mail-agent-mcp-0.3.0-win32-x64.mcpb](https://github.com/SinoEdwards/mail-agent-mcp/releases/download/v0.3.0/mail-agent-mcp-0.3.0-win32-x64.mcpb) · [Registry metadata](server.json) · [Release notes](https://github.com/SinoEdwards/mail-agent-mcp/releases/tag/v0.3.0)
+
+Windows x64 with x64 Node.js 22.12+ required. Production dependencies are included. For first-time setup choose the ZIP above. It has identical bytes and the same checksum as the MCPB. For ZIP verification substitute the .zip extension below. Verify the download in PowerShell from its folder before opening the unsigned bundle.
 
 ```powershell
-$file = 'mail-agent-mcp-0.2.1-win32-x64.mcpb'
-if ((Get-FileHash $file -Algorithm SHA256).Hash -ne 'b4c319ebe9cc39a4bd2d7c12146fb3711b148415a148ac717660840a8721d0c2') { throw 'Checksum mismatch' }
+$file = 'mail-agent-mcp-0.3.0-win32-x64.mcpb'
+if ((Get-FileHash $file -Algorithm SHA256).Hash -ne '1e70db13b6a626e0263a9c6891c426098e005f520fa12a7848cae2fb62b4edfe') { throw 'Checksum mismatch' }
 ```
 
-Open the verified file in an MCPB client. Keep **access** set to **counts**. Ask “How many unread messages are in QQ Mail and Gmail?” The only tool is `mail_inbox_counts` with `{"provider":"both"}`. A new profile returns `not_configured` for each missing account. Never interpret this as zero.
+Extract the verified ZIP and run **Setup.cmd**. Select English or Chinese. Add or select an account, verify it and copy the settings for a client that accepts mcpServers JSON. If PowerShell policy blocks the wizard, leave that policy in place and use the CLI below. You can also open the verified .mcpb in an MCPB client. Keep **access** set to **counts**. Ask “How many unread messages are in QQ Mail and Gmail?” The only tool is `mail_inbox_counts` with `{"provider":"both"}`. A new profile returns `not_configured` for each missing account. Never interpret this as zero.
 
 **首次使用** 请在本机终端配置邮箱。已有账号可以复用。默认仅允许查询未读数，查看发件人和主题可将 access 改为 digest。请勿把授权码或密钥发给 Agent。
 
 **First enrollment or a client without MCPB import** — extract the verified file once. Run the enrollment command only for the provider you use. Existing accounts under the same Windows user can be reused.
 
 ```powershell
-$dir = Join-Path $env:LOCALAPPDATA 'MailAgentMCP\0.2.1'
+$dir = Join-Path $env:LOCALAPPDATA 'MailAgentMCP\0.3.0'
 New-Item -ItemType Directory -Path $dir -ErrorAction Stop | Out-Null
 tar.exe -xf $file -C $dir
 if ($LASTEXITCODE) { throw 'Extraction failed' }
@@ -119,7 +124,7 @@ Requirements: Windows 10/11 and Node.js 22.12 or newer for hardened Gmail/QQ enr
    npm run check:agent
    ```
 
-4. Enroll [Gmail](#gmail-setup), [QQ Mail](#qq-mail-setup), or both in an interactive terminal. Run only the commands for your providers. If Gmail IMAP is blocked, [set HTTPS mode](#gmail-https-mode) before enrollment.
+4. Enroll [Gmail](#gmail-setup), [QQ Mail](#qq-mail-setup), or both in an interactive terminal. Run only the commands for your providers. Gmail uses HTTPS with the counts limit by default. Add `--access=digest` to the Gmail enrollment command for the digest example below.
 
    ```powershell
    node dist/enroll.js gmail
@@ -156,6 +161,18 @@ Requirements: Windows 10/11 and Node.js 22.12 or newer for hardened Gmail/QQ enr
 For other MCP clients, use stdio with command `node`, the absolute path to `dist/index.js` as its first argument, followed by one optional flag. Choose `--counts`, `--digest` or `--read-only`. Without flags or environment restrictions the full server includes mailbox writes. `--digest` is equivalent to the allowlist `imap_list_accounts,mail_inbox_digest`.
 
 ## Gmail setup
+
+**Choose the account limit during enrollment.** Both the launch profile and the account must permit the operation. The bundle uses HTTPS by default. In a source checkout enable [HTTPS mode](#gmail-https-mode) for delivery.
+
+| Account limit | Google scopes | Available Gmail HTTPS actions |
+| --- | --- | --- |
+| counts (default) | gmail.metadata | Identity check and unread count only |
+| digest | gmail.metadata | Adds lists and message headers, no free-text query |
+| read-only | gmail.readonly | Adds queries, bodies and attachments |
+| full | gmail.readonly + gmail.send | Adds preview-confirmed sending |
+
+Use Setup or append `--access=digest`, `--access=read-only` or `--access=full` to the Gmail command. Switch an existing account with `node dist/enroll.js gmail-repair ACCOUNT_ID_OR_NAME --access=counts`. Existing broad OAuth grants are not automatically revoked. Review them in Google account settings. Only use `gmail --legacy-imap` if you explicitly need the broad mail scope for IMAP/SMTP. Scoped accounts refuse those protocols. See [Google scope definitions](https://developers.google.com/workspace/gmail/api/auth/scopes).
+
 
 1. In Google Cloud Console, create or select a project and enable the Gmail API.
 2. Configure the OAuth consent screen. In Testing mode, add the Gmail address as a test user; Google may reject users who are not listed.
@@ -244,7 +261,7 @@ Existing process environment values take precedence over values loaded from `.en
 | Variable | Purpose |
 | --- | --- |
 | `IMAP_MCP_ENABLED_TOOLS` | Comma-separated MCP tool allowlist; names may omit the `imap_` prefix. |
-| `IMAP_MCP_READ_ONLY` | Truthy values (`1`, `true`, `yes`, `on`) expose the 23-tool mailbox-read-only subset, including five Gmail API read tools. |
+| `IMAP_MCP_READ_ONLY` | Truthy values (`1`, `true`, `yes`, `on`) expose the 24-tool mailbox-read-only subset, including five Gmail API read tools. |
 | `IMAP_MCP_GMAIL_TRANSPORT` | `smtp` by default. Set `https` to verify Gmail accounts and deliver confirmed Gmail drafts over the API. |
 | `IMAP_DOWNLOAD_DIR` | Root for uploaded and downloaded attachment files. |
 | `IMAP_MCP_CONFIG_DIR` | Optional account-metadata directory override for isolated profiles and clean-room testing; defaults to `~/.imap-mcp`. |
@@ -269,7 +286,7 @@ Existing process environment values take precedence over values loaded from `.en
 - accounts.json contains provider/account metadata and credential target references, not those provider secrets.
 - The connected MCP client and model can receive email bodies returned by read tools. Review that client's data policy.
 - Sending is preview-confirmed. A frozen draft permits at most one send attempt in the running server. An ambiguous outcome blocks retries and transport changes for that draft. Draft IDs and state live in memory for the life of the process. Delete, move, flag, folder, account, spam-mutation, and draft tools modify state.
-- Set IMAP_MCP_READ_ONLY=true for a 23-tool mailbox-read-only surface, or narrow access with IMAP_MCP_ENABLED_TOOLS. This mode is not filesystem-read-only: attachment download tools may save files inside the attachment root.
+- Set IMAP_MCP_READ_ONLY=true for a 24-tool mailbox-read-only surface, or narrow access with IMAP_MCP_ENABLED_TOOLS. This mode is not filesystem-read-only: attachment download tools may save files inside the attachment root.
 - Attachment paths are confined to IMAP_DOWNLOAD_DIR or, by default, the current user's Downloads/imap-attachments directory.
 - The legacy generic-provider account path may store an AES-encrypted password in ~/.imap-mcp/accounts.json with a colocated local key. This protects against casual plaintext disclosure, not an attacker who can read both files. Use hardened provider enrollment for Gmail and QQ Mail.
 - The server does not intentionally write mail bodies to persistent storage, but pending safe-send content remains in process memory and your MCP client may retain tool results.
